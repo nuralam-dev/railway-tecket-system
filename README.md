@@ -5,6 +5,8 @@ tickets.
 
 **Status:** workspace initialized. The application is not scaffolded yet; there
 are no install, build, test, or run commands until manifests are committed.
+Architecture, auth, and payment decisions are pending approval; see
+[docs/decisions.md](docs/decisions.md).
 
 ## Stack
 
@@ -31,6 +33,7 @@ Start with [docs/README.md](docs/README.md).
 - One roadmap task at a time; keep changes small and reviewable.
 - Never trust the client for identity, ownership, fares, seat availability, or payment status.
 - Run lint, type checks, and relevant tests after changes, and never report unverified success.
+- OpenCode permissions are guardrails, not a sandbox; see [docs/security.md](docs/security.md).
 
 ## Getting Started
 

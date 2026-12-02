@@ -19,8 +19,8 @@ Record durable decisions here before implementation. Keep entries short.
 
 - Status: accepted
 - Context: the project needs clear module boundaries without distributed-system overhead.
-- Decision: one Express API with internal modules for auth, catalog, inventory, bookings, and payments.
-- Consequences: enforce module boundaries in review; extract services only if scaling requires it.
+- Decision: use a modular monolith as the stack baseline; detailed module boundaries remain pending approval.
+- Consequences: enforce boundaries once approved; extract services only if scaling requires it.
 
 ### 2026-12-02 — Documentation-first workflow
 
@@ -29,11 +29,32 @@ Record durable decisions here before implementation. Keep entries short.
 - Decision: record tasks in the roadmap and decisions here before implementing; update docs with code.
 - Consequences: small documentation overhead per task; fewer scope and design surprises.
 
+## Pending Approval
+
+### 2026-12-02 — Architecture baseline
+
+- Status: proposed (pending approval)
+- Context: module boundaries, API contract, and deployment are not approved.
+- Decision: not approved; see [architecture.md](architecture.md).
+- Consequences: blocks scaffolding and implementation.
+
+### 2026-12-02 — Auth mechanism
+
+- Status: proposed (pending approval)
+- Context: no auth provider, session strategy, or role model has been selected.
+- Decision: not selected.
+- Consequences: blocks Phase 3 and all protected endpoints.
+
+### 2026-12-02 — Payment provider
+
+- Status: proposed (pending approval)
+- Context: no payment provider, webhook strategy, or refund flow has been selected.
+- Decision: not selected.
+- Consequences: blocks Phase 7 and booking confirmation.
+
 ## Open
 
 - Repository layout and package manager
 - API contract and shared type strategy
-- Auth mechanism
-- Payment provider and webhook verification
 - Seat-hold duration and cleanup
 - Test strategy and local MongoDB setup

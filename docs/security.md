@@ -7,8 +7,27 @@ These controls are non-negotiable. Apply them in every task.
 - Keep secrets in environment variables or an approved secret store; never commit them.
 - Commit only placeholder values in `.env.example`.
 - Never log tokens, passwords, card data, or full payment payloads.
-- `opencode.jsonc` blocks agent access to common secret files. Treat that as a
-  guardrail, not a sandbox.
+- OpenCode denies reads and edits for common secret files, nested secret paths,
+  and credential directories. It also blocks edits to `opencode.json*` and
+  `.opencode/*`.
+- These rules are guardrails, not a sandbox. Shell commands, interpreters, and
+  approved tools can bypass path checks.
+- The `grep` tool is disabled because its permission resource is the search
+  pattern, not the path. Use `read` or an approved shell command.
+- External directory access requires approval; common credential directories
+  are denied.
+- OpenCode auth files and data, state, and cache directories are denied.
+
+## Sandbox Limitations
+
+- Permissions reduce accidental exposure; they do not isolate untrusted code.
+- Shell commands run with the host user's authority. Only a small exact
+  allowlist runs without approval; everything else asks.
+- Approved commands and interpreters can still read or write files; review
+  approvals carefully.
+- Do not use real payment data or production credentials in this workspace.
+- Permission config changes require user action; agent file edits to
+  `opencode.json*` or `.opencode/*` are denied.
 
 ## Authentication and Authorization
 
@@ -51,4 +70,5 @@ These controls are non-negotiable. Apply them in every task.
 - [ ] Fare computed server-side
 - [ ] Payment verified before confirmation
 - [ ] Retries and duplicates safe
+- [ ] Permission configs unchanged without approval
 - [ ] No secrets or real payment data in the diff

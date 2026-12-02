@@ -10,10 +10,15 @@ code implements them.
 - [Roadmap](roadmap.md) — phases, tasks, and status
 - [Decisions](decisions.md) — durable decisions and open questions
 
+## Approval Gate
+
+Architecture, auth, and payment decisions are pending approval. Record approval
+as an `accepted` entry in [decisions.md](decisions.md) before implementation.
+
 ## Workflow
 
 1. Read `AGENTS.md` and the docs relevant to the task.
-2. Confirm the task exists in the roadmap, or add it with acceptance criteria.
+2. Confirm the task exists in the roadmap and required decisions are approved.
 3. Record design choices or assumptions in the decisions log before coding.
 4. Implement one task at a time; keep the diff scoped.
 5. Verify with the relevant lint, type check, and tests.
