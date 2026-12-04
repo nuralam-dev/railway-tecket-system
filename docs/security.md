@@ -2,6 +2,12 @@
 
 These controls are non-negotiable. Apply them in every task.
 
+Canonical specification: [08-security.md](08-security.md) — threat model,
+control IDs (SEC-01–SEC-11), and the risk register with verification
+criteria. This file stays the short, task-facing summary; where the two
+differ, 08-security.md wins and the difference is flagged, not silently
+reconciled.
+
 ## Secrets
 
 - Keep secrets in environment variables or an approved secret store; never commit them.
@@ -31,10 +37,13 @@ These controls are non-negotiable. Apply them in every task.
 
 ## Authentication and Authorization
 
-- Verify identity on the server for every protected request.
+- Verify identity on the server for every protected request (Better Auth,
+  database-backed session cookie — httpOnly, Secure, SameSite=Lax; AD-07).
 - Check resource ownership and role on the server for every read and mutation.
 - Never trust user IDs, roles, prices, or status values supplied by the client.
 - Deny by default; grant the minimum role required.
+- Admin views all booking and payment records but never books or downloads
+  passenger ticket PDFs (FR-37); co-passengers have no access (FR-36).
 
 ## Input and Output
 
@@ -42,33 +51,60 @@ These controls are non-negotiable. Apply them in every task.
 - Reject unknown or malformed fields; enforce types, ranges, and lengths.
 - Return safe error messages; do not leak stack traces or internal details.
 
+## CORS, CSRF, and Transport
+
+- CORS is deny-by-default — only the configured client origin.
+- State-changing requests require an anti-CSRF token in addition to
+  SameSite (AD-07).
+- Accept credentials and identity claims only over HTTPS at the API.
+
+## Rate Limiting
+
+- Rate-limit authentication, booking/payment mutation, and search endpoints;
+  treat 429 as a normal outcome.
+- Limits complement idempotency keys (duplicate protection), never replace
+  them (DM-13).
+- Numeric thresholds are not yet approved — record them in
+  [decisions.md](decisions.md) before treating them as fixed (08 §6).
+
 ## Seat Inventory
 
 - Reserve seats with one atomic conditional operation.
 - Treat a conflict as a normal outcome (for example, HTTP 409) and never oversell.
-- Expire abandoned holds and release them idempotently.
+- Expire abandoned holds and release them idempotently; never TTL-purge holds
+  (DM-06).
 
 ## Fares and Payments
 
 - Calculate fares on the server from stored data; ignore client-provided amounts.
-- Verify payments with the provider before confirming a booking.
-- Validate amount, currency, reference, and status; verify webhook signatures.
-- Make confirmation and refund handling idempotent.
+- Payments are mock-only: results are server-owned and verified (result,
+  amount, currency, reference, status) before confirming a booking; no
+  provider, webhook, or credential exists in the MVP (AD-09). If a real
+  provider is later approved, webhook signature verification becomes
+  mandatory.
+- Make confirmation and refund handling idempotent; one accepted charge per
+  booking (INV-04).
 - Use test credentials only; never use real payment data.
 
 ## Logging and Privacy
 
 - Log identifiers and outcomes, not credentials or personal data.
 - Redact authorization headers, cookies, and payment payloads.
-- Keep audit-relevant events (login, booking, payment) traceable without exposing secrets.
+- Keep audit-relevant events (login, booking, payment, admin actions,
+  cancellations) traceable and append-only without exposing secrets
+  (BR-27, INV-10).
 
 ## Review Checklist
 
 - [ ] Auth and ownership enforced server-side
 - [ ] Inputs validated
+- [ ] CORS origin list and anti-CSRF token on state-changing requests
+- [ ] Rate limiting present on auth, mutation, and search paths
 - [ ] Seat reservation atomic
 - [ ] Fare computed server-side
 - [ ] Payment verified before confirmation
 - [ ] Retries and duplicates safe
+- [ ] Audit event written for admin actions and cancellations
+- [ ] Logs free of PII and credentials beyond record IDs
 - [ ] Permission configs unchanged without approval
 - [ ] No secrets or real payment data in the diff

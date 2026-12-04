@@ -1,9 +1,17 @@
 # Architecture
 
-**Status:** proposed — pending approval. No application code exists yet.
-The modular monolith is an accepted stack baseline. No detailed architecture
-decision is approved until recorded as `accepted` in [decisions.md](decisions.md).
-Auth and payment are explicitly pending approval.
+> [05-architecture.md](05-architecture.md) is the canonical detailed
+> architecture specification (boundaries, AD decisions, diagrams). This
+> file keeps the approved baseline summary, consistency rules, and change
+> process; it does not duplicate the detailed design. Baseline and auth
+> approvals are recorded in [decisions.md](decisions.md).
+
+**Status:** approved 2026-12-04 (modular monolith; transaction-capable
+MongoDB). No application code exists yet. Detailed architecture decisions
+take effect when recorded as `accepted` in [decisions.md](decisions.md);
+the auth mechanism is Better Auth with database-backed sessions (POL-07
+resolved). Payments are mock-only for the MVP per the approved product
+scope.
 
 ## Shape
 
@@ -17,11 +25,12 @@ payment state.
 
 | Module        | Responsibility                                                        |
 | ------------- | --------------------------------------------------------------------- |
-| Auth          | Registration, login, sessions/tokens, roles, ownership checks          |
+| Identity      | Registration, login, sessions/tokens, roles, ownership checks          |
 | Catalog       | Stations, trains, routes, schedules, seat classes                      |
 | Inventory     | Seat availability, holds, atomic reservation and release               |
-| Bookings      | Booking lifecycle, passenger details, fare calculation, cancellation   |
-| Payments      | Payment intent, provider verification, webhook handling, refunds       |
+| Booking       | Booking lifecycle, passenger details, fare calculation, cancellation, PDF ticketing |
+| Payment       | Mock payment flow, server-side verification, idempotency, failure paths |
+| Audit log     | Cross-cutting: written by every module, read by Admin                  |
 
 Modules may share contracts and infrastructure, but must not import another
 module's internals. Cross-module effects go through a module's public service
@@ -30,30 +39,37 @@ interface.
 ## Consistency Rules
 
 - Seat reservation must be a single atomic conditional write (unique index or
-  transaction), never a read-then-write check.
+  transaction), never a read-then-write check; multi-document steps (for
+  example binding a hold to a booking) use a transaction-capable MongoDB
+  (replica set).
 - A seat hold has an explicit expiry and is released safely on failure.
 - Booking and payment operations accept idempotency keys; retries and duplicate
   requests must not create duplicate bookings or charges.
 - Fare is recomputed server-side from persisted trip and seat data.
 - Payment confirmation requires server-side verification of amount, currency,
-  reference, and provider status.
+  reference, and payment status; no real provider is involved in the MVP.
 
-## Pending Approval
+## Approval Status
 
-| Decision              | Status           | Notes                                      |
-| --------------------- | ---------------- | ------------------------------------------ |
-| Architecture baseline | Pending approval | Module boundaries, API contract, deployment |
-| Auth mechanism        | Pending approval | Session/token storage, roles                |
-| Payment provider      | Pending approval | Webhook verification, refunds               |
+| Decision              | Status              | Notes                                                     |
+| --------------------- | ------------------- | --------------------------------------------------------- |
+| Architecture baseline | Approved 2026-12-04 | Modular monolith; module boundaries; API contract canonical |
+| Auth mechanism        | Approved 2026-12-04 | Better Auth, database-backed sessions (POL-07)            |
+| Mock payment design   | Approved 2026-12-04 | Mock-only flow; retry within hold; refund tiers per POL-01 |
 
 ## Open Decisions
 
-Resolve and record these before implementation:
+Approved 2026-12-04 (see [decisions.md](decisions.md)): repository layout
+(`client/`, `server/`, `docs/` + npm), API contract (`/api/v1`,
+`openapi.yaml` canonical, separate types + Zod), seat-hold duration
+(10 minutes, lazy cleanup), and test strategy (Vitest + real local
+replica-set MongoDB). Still open:
 
-- Repository layout (single package vs. workspace packages) and package manager.
-- API contract style and shared type strategy.
-- Seat-hold duration and cleanup strategy.
-- Test strategy and required local services (for example, MongoDB).
+- Rate-limit thresholds — no NFR value exists (08-security.md §6).
+- Booking-reference format — openapi marks it [OPEN].
+- Product name and brand assets; concrete PDF library selection.
+- `sessions` vs `auth_sessions` collection naming (06 §1 vs Better Auth
+  default) — flagged at scaffold time.
 
 ## Change Process
 

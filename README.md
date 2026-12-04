@@ -5,8 +5,9 @@ tickets.
 
 **Status:** workspace initialized. The application is not scaffolded yet; there
 are no install, build, test, or run commands until manifests are committed.
-Architecture, auth, and payment decisions are pending approval; see
-[docs/decisions.md](docs/decisions.md).
+Product scope is approved in [docs/01-brief.md](docs/01-brief.md); architecture
+and auth-mechanism decisions remain pending approval, and payments are
+mock-only for the MVP; see [docs/decisions.md](docs/decisions.md).
 
 ## Stack
 
@@ -22,6 +23,7 @@ Architecture, auth, and payment decisions are pending approval; see
 Start with [docs/README.md](docs/README.md).
 
 - [Architecture](docs/architecture.md)
+- [Security specification](docs/08-security.md) — canonical
 - [Security standards](docs/security.md)
 - [Roadmap](docs/roadmap.md)
 - [Decisions](docs/decisions.md)

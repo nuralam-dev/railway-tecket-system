@@ -1,0 +1,1718 @@
+# REST API contract — canonical (adopted 2026-12-04, decisions.md
+# "Repository layout, package manager, API contract"; served under /api/v1).
+# Authority: FR-01–FR-37 and NFR-01–NFR-15 in 02-requirements.md;
+# permissions from 03-user-flows.md §3–§4; business rules from
+# 04-business-rules.md; storage shapes from 06-database.md;
+# lifecycle from 07-booking-engine.md T1–T6.
+# Open questions are marked [OPEN]; they resolve via decisions.md "Open"
+# or POL-01–POL-08. Do not treat [OPEN] items as approved behavior.
+openapi: 3.1.0
+info:
+  title: Railway Ticket Booking System API
+  version: "0.1.0-draft"
+  description: |
+    Bangladesh railway simulation. Money is whole BDT (`currency: "BDT"`);
+    all wall-clock times are Asia/Dhaka unless a field is marked UTC
+    (06 §1 conventions; `departureAt` is stored UTC and rendered in Asia/Dhaka).
+
+    Identity: Better Auth with database-backed sessions (POL-07, accepted
+    2026-12-04). The browser holds an httpOnly session cookie; the server
+    reads the session from `auth_sessions` and enforces role and ownership
+    (FR-03, FR-36, NFR-04, 06 §7).
+
+    State-changing endpoints that create a booking or a payment accept an
+    `Idempotency-Key` header persisted in `idempotency_keys`
+    (DM-13: scope + key + request fingerprint + stored response, TTL ≥ hold
+    duration). [OPEN: idempotency storage lifetime beyond hold expiry is
+    decided with POL-03.]
+
+    Error bodies follow a single RFC 9457-style problem shape (NFR-11, security.md).
+servers:
+  - url: http://localhost:3001/api/v1
+    description: Local development (Express API under the /api/v1 prefix; exact port pending scaffold)
+tags:
+  - name: auth
+    description: Registration, login, logout, session (Better Auth, UC-02)
+  - name: catalog
+    description: Operators, stations, routes, trains, schedules, coaches, fares
+  - name: search
+    description: Unified search with filters (FR-04, FR-27)
+  - name: availability
+    description: Per-segment seat availability (FR-05, guest-readable)
+  - name: reservations
+    description: Seat holds — T1
+  - name: bookings
+    description: Bind holds into bookings, read owned bookings — T2
+  - name: payments
+    description: Mock payments — T3 confirm, T6 failure, BR-19 retry
+  - name: tickets
+    description: Ticket view and PDF download (owner-only, FR-37)
+  - name: admin
+    description: |
+      Catalog management, booking lookup, audit (FR-18, FR-20, FR-21).
+      [OPEN — deferred 2026-12-04: FR-19/UC-09 inventory management has
+      no endpoint; no approved spec defines admin mutations of
+      `seat_inventory` (06 specifies its shape and engine transitions
+      T1–T5 only), so operations are not invented here — deferred with
+      the API-contract decision.]
+
+security:
+  - sessionCookie: []
+
+paths:
+  # ---------------------------------------------------------------- auth
+  /auth/register:
+    post:
+      tags: [auth]
+      operationId: register
+      summary: Register a Passenger account (UC-02)
+      description: |
+        Creates a `users` document (DM-14: email, passwordHash, role
+        `passenger`, status `active`) and starts a database-backed session.
+        Guest is unauthenticated — no account until registration (BR-25).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                  maxLength: 254
+                password:
+                  type: string
+                  minLength: 8
+                  maxLength: 128
+                  description: Plain in transit only; stored via memory-hard KDF (DM-14, security.md).
+      responses:
+        "201":
+          description: Account created; session cookie set.
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+              description: httpOnly session cookie (Better Auth).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserSession" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: Log in (UC-02)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        "200":
+          description: Session created.
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserSession" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: End the current session (UC-02)
+      responses:
+        "204":
+          description: Session destroyed server-side; cookie cleared.
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /auth/session:
+    get:
+      tags: [auth]
+      operationId: getSession
+      summary: Current session and role
+      description: Used by the client to render role-gated UI; the server remains authoritative (AD-04).
+      responses:
+        "200":
+          description: Active session.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserSession" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  # ------------------------------------------------------------- catalog
+  /operators:
+    get:
+      tags: [catalog]
+      operationId: listOperators
+      summary: List train operators (FR-07)
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Paginated operators.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Paginated"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/Operator" }
+
+  /stations:
+    get:
+      tags: [catalog]
+      operationId: listStations
+      summary: List stations (FR-07)
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Limit"
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 80 }
+          description: Name/code filter (FR-27).
+      responses:
+        "200":
+          description: Paginated stations.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Paginated"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/Station" }
+
+  /routes:
+    get:
+      tags: [catalog]
+      operationId: listRoutes
+      summary: List routes with ordered stops (FR-07, FR-08)
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Paginated routes.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Paginated"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/Route" }
+
+  /routes/{routeId}:
+    get:
+      tags: [catalog]
+      operationId: getRoute
+      summary: One route with ordered stops
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/RouteId"
+      responses:
+        "200":
+          description: Route.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Route" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /trains:
+    get:
+      tags: [catalog]
+      operationId: listTrains
+      summary: List trains (FR-07)
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Paginated trains.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Paginated"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/Train" }
+
+  /schedules:
+    get:
+      tags: [catalog]
+      operationId: listSchedules
+      summary: List published schedules (FR-07, FR-34)
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Limit"
+        - name: routeId
+          in: query
+          schema: { type: string }
+        - name: trainId
+          in: query
+          schema: { type: string }
+        - name: serviceDate
+          in: query
+          schema: { type: string, format: date }
+          description: YYYY-MM-DD, Asia/Dhaka service date.
+      responses:
+        "200":
+          description: Paginated schedules.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Paginated"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/Schedule" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /schedules/{scheduleId}:
+    get:
+      tags: [catalog]
+      operationId: getSchedule
+      summary: One schedule with stops and departure snapshot
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/ScheduleId"
+      responses:
+        "200":
+          description: Schedule.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Schedule" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /schedules/{scheduleId}/seatmap:
+    get:
+      tags: [catalog, availability]
+      operationId: getSeatMap
+      summary: Coach layout and live seat states (FR-05, UC-04)
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/ScheduleId"
+        - name: serviceDate
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: board
+          in: query
+          required: true
+          schema: { type: integer, minimum: 0 }
+          description: Boarding stop index (half-open journey start, BR-02).
+        - name: alight
+          in: query
+          required: true
+          schema: { type: integer, minimum: 1 }
+          description: Alighting stop index (exclusive, BR-02).
+      responses:
+        "200":
+          description: |
+            Seats with layout coordinates (coachCode, row, position
+            window > aisle > middle, BR-10) and state for the requested
+            segment.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SeatMap" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /fares:
+    get:
+      tags: [catalog]
+      operationId: listFares
+      summary: Fare rules per route, class, and seat type (FR-07)
+      description: |
+        Read-only reference for display. Prices charged to a booking are
+        always computed server-side and frozen into `fareSnapshot`
+        (FR-11, BR-06/BR-07, AD-04). [OPEN: POL-02 fare rules — presentation
+        of discounts/surcharges may change this shape.]
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Limit"
+        - name: routeId
+          in: query
+          schema: { type: string }
+        - name: seatClass
+          in: query
+          schema: { type: string }
+        - name: seatType
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Paginated fares.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Paginated"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/Fare" }
+
+  # -------------------------------------------------------------- search
+  /search:
+    get:
+      tags: [search]
+      operationId: searchTrips
+      summary: Unified trip search with filters (FR-04, FR-27, UC-03)
+      description: |
+        Guest-readable (FR-36: Guests may search without registration).
+        Returns itineraries matching origin, destination, and date, each
+        with server-computed fare display in BDT and Asia/Dhaka times
+        (FR-11). [OPEN: BR-04 sales-window filtering — pending approval,
+        so this endpoint does not yet exclude pre-open or post-departure
+        services.]
+      security: []
+      parameters:
+        - name: origin
+          in: query
+          required: true
+          schema: { type: string }
+          description: Station id or code.
+        - name: destination
+          in: query
+          required: true
+          schema: { type: string }
+        - name: date
+          in: query
+          required: true
+          schema: { type: string, format: date }
+          description: Service date, Asia/Dhaka.
+        - name: returnDate
+          in: query
+          schema: { type: string, format: date }
+          description: Optional round trip (FR-34 select-trip step).
+        - name: passengers
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 6, default: 1 }
+          description: Count only; limits finalize at booking (POL-04, BR-05).
+        - name: seatClass
+          in: query
+          schema: { type: string }
+        - name: operatorId
+          in: query
+          schema: { type: string }
+        - name: departFrom
+          in: query
+          schema: { type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' }
+          description: "Departure window lower bound, HH:MM Asia/Dhaka (FR-27)."
+        - name: departTo
+          in: query
+          schema: { type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' }
+          description: "Departure window upper bound, HH:MM Asia/Dhaka (FR-27)."
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [departure, duration, fare]
+            default: departure
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Paginated itineraries.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Paginated"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/SearchResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  # --------------------------------------------------------- availability
+  /availability:
+    get:
+      tags: [availability]
+      operationId: getAvailability
+      summary: Seat availability for one segment (FR-05, UC-04)
+      description: |
+        Guest-readable (FR-36). Counts come from `segment_inventory` for
+        the half-open segment [board, alight) (BR-02, DM-05) — never from
+        a whole-train total.
+      security: []
+      parameters:
+        - name: scheduleId
+          in: query
+          required: true
+          schema: { type: string }
+        - name: serviceDate
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: board
+          in: query
+          required: true
+          schema: { type: integer, minimum: 0 }
+        - name: alight
+          in: query
+          required: true
+          schema: { type: integer, minimum: 1 }
+        - name: seatClass
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Availability per coach/class for the segment.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Availability" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # -------------------------------------------------------- reservations
+  /reservations:
+    post:
+      tags: [reservations]
+      operationId: createReservation
+      summary: Hold seats — T1 (FR-09, UC-05)
+      description: |
+        Passenger session required. Acquires all requested seats or none
+        (all-or-nothing, BR-11/BR-12, INV-03); the transaction runs under
+        the T1 concurrency rules in 07 §3. The response includes a
+        `reservationId` and `expiresAt` (hold duration [OPEN: POL-03 —
+        not yet approved]; 07 §9 also flags the post-departure hold-length
+        gap, POL-06).
+
+        `Idempotency-Key` is required: replay with the same key and body
+        returns the stored response; a different body for the same key is
+        a 409 fingerprint conflict (DM-13).
+
+        Resolved 2026-12-04 (Stage 10): 07 T2 now gates the bookings
+        insert behind the conditional hold update and aborts on zero
+        match, so a zero-match bind writes nothing — this contract's 409
+        behavior is now the documented engine behavior.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scheduleId, serviceDate, board, alight, seats]
+              properties:
+                scheduleId: { type: string }
+                serviceDate: { type: string, format: date }
+                board: { type: integer, minimum: 0 }
+                alight: { type: integer, minimum: 1 }
+                seats:
+                  type: array
+                  minItems: 1
+                  maxItems: 6
+                  description: Desired seat ids (manual) or layout preferences (automatic), per UC-05.
+                  items:
+                    type: object
+                    required: [coachId]
+                    properties:
+                      coachId: { type: string }
+                      seatLabel:
+                        type: string
+                        description: Manual selection; omitted for automatic allocation (BR-13).
+                      preference:
+                        type: string
+                        enum: [window, aisle, middle, any]
+      responses:
+        "201":
+          description: Hold created for all seats or none.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Reservation" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  # ------------------------------------------------------------- bookings
+  /bookings:
+    post:
+      tags: [bookings]
+      operationId: createBooking
+      summary: Bind a reservation into a pending booking — T2 (FR-10, UC-05)
+      description: |
+        Passenger session required; `ownerId` is the session user — the
+        client cannot set it (FR-36, INV-07). Requires an unexpired hold.
+        The booking is created `pending_payment` with an immutable
+        `fareSnapshot` computed server-side (BR-06, FR-11).
+
+        Zero-match behavior (07 T2): if the hold is expired or already
+        bound, the bind aborts with no booking written; the API returns
+        409 (see `/reservations` above).
+
+        `Idempotency-Key` required (DM-13).
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reservationId, passengers]
+              properties:
+                reservationId: { type: string }
+                passengers:
+                  type: array
+                  minItems: 1
+                  maxItems: 6
+                  description: |
+                    One entry per held seat. [OPEN: POL-05 — the exact
+                    identity fields (name/age/phone/NID) are not approved;
+                    the example shape below mirrors 06 §12 and is
+                    provisional.]
+                  items:
+                    type: object
+                    required: [seatId, name]
+                    properties:
+                      seatId: { type: string }
+                      name: { type: string, maxLength: 120 }
+                      age: { type: integer, minimum: 0, maximum: 120 }
+                      phone: { type: string, maxLength: 20 }
+      responses:
+        "201":
+          description: Pending booking created and bound to the hold.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Booking" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: |
+            Hold expired, hold no longer matches the request (zero-match),
+            or limit exceeded (BR-05/POL-04). No booking is written.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /bookings:
+    get:
+      tags: [bookings]
+      operationId: listMyBookings
+      summary: Bookings owned by the session user (FR-14, FR-36)
+      description: Ownership filter is server-side; a Passenger sees only their own rows.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Limit"
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending_payment, confirmed, cancelled]
+      responses:
+        "200":
+          description: Paginated owned bookings.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Paginated"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/Booking" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /bookings/{bookingId}:
+    get:
+      tags: [bookings]
+      operationId: getBooking
+      summary: One booking (owner or Admin)
+      description: |
+        Passenger: 404/403 for bookings they do not own (FR-36).
+        Admin: may view all bookings (FR-20, G-03) but cannot cancel,
+        pay, or download ticket PDFs on the user's behalf (FR-37).
+      parameters:
+        - $ref: "#/components/parameters/BookingId"
+      responses:
+        "200":
+          description: Booking.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Booking" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /bookings/reference/{reference}:
+    get:
+      tags: [bookings]
+      operationId: getBookingByReference
+      summary: Look up a booking by public reference (FR-14, FR-20)
+      description: |
+        Same ownership rules as `/bookings/{bookingId}`: session required;
+        a Passenger sees only bookings they own (FR-36, NFR-04) and Admin
+        may view any booking (FR-20). Unauthenticated lookup is not
+        allowed — Guests cannot view bookings (FR-03, 03-user-flows UC-01).
+        [OPEN: booking reference format is proposed only (06 §1), e.g.
+        `RT-7K2Q9F`.]
+      parameters:
+        - name: reference
+          in: path
+          required: true
+          schema: { type: string, maxLength: 32 }
+      responses:
+        "200":
+          description: Booking visible to the session user (owner) or to Admin.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Booking" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /bookings/{bookingId}/cancel:
+    post:
+      tags: [bookings]
+      operationId: cancelBooking
+      summary: Cancel a booking — T5 (FR-28)
+      description: |
+        BLOCKED: cancellation and refund tiers are unapproved (POL-01);
+        03 §5 lists UC-08/UC-10 as blocked. The endpoint exists in the
+        contract so the shape is reviewable but must not be implemented or
+        exercised until POL-01 is accepted.
+
+        Intended semantics once approved: owner-only (or Admin per the
+        then-approved policy), transactional seat release and status flip
+        per 07 T5. Resolved 2026-12-04 (Stage 10): 07 T4 now cancels a
+        `bound` booking conditionally before releasing the hold and aborts
+        with zero writes when the booking is no longer
+        `pending_payment`, so a confirmed booking's hold stays `bound`
+        and cancellation is the only path that releases `booked` seats
+        (INV-03, DM-06).
+      parameters:
+        - $ref: "#/components/parameters/BookingId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  maxLength: 500
+      responses:
+        "200":
+          description: Cancelled; seats released.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Booking" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  # ------------------------------------------------------------- payments
+  /bookings/{bookingId}/payments:
+    get:
+      tags: [payments]
+      operationId: listBookingPayments
+      summary: Mock payment history for one booking (FR-29)
+      description: |
+        Owner-only; Admin may view any booking's attempts (FR-20, FR-29;
+        FR-37 read-only). Returns attempts in DM-11 `attemptSeq` order with
+        `result` and amount (whole BDT). Passenger global history is the
+        union across the owner's bookings (FR-15 dashboard).
+      parameters:
+        - $ref: "#/components/parameters/BookingId"
+      responses:
+        "200":
+          description: Payment attempts for the booking, oldest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Payment" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [payments]
+      operationId: createPayment
+      summary: Start a mock payment attempt — T3 (FR-12, FR-32, UC-06)
+      description: |
+        Owner-only, `pending_payment` bookings only. Creates a
+        `payment_attempts` document (DM-11) with `result: null` (open),
+        with amount taken from the booking's
+        `fareSnapshot` — never from the client (BR-06, AD-04). The hold
+        remains until expiry or confirmation.
+
+        Retry after a failed attempt is allowed while the original hold is
+        unexpired (BR-19, BR-30, approved 2026-12-04). `Idempotency-Key`
+        required.
+      parameters:
+        - $ref: "#/components/parameters/BookingId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [method]
+              properties:
+                method:
+                  type: string
+                  enum: [mock_card, mock_bkash, mock_nagad]
+                  description: Simulation only — no real payment data ever (brief scope).
+      responses:
+        "201":
+          description: Payment attempt created; mock challenge returned.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Payment" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Booking not payable (wrong status) or hold already expired (T6).
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /payments/{paymentId}/confirm:
+    post:
+      tags: [payments]
+      operationId: confirmPayment
+      summary: Mock confirmation — T3 success / T6 failure (FR-12, FR-13)
+      description: |
+        Simulation control: settles the attempt `result` as `success` or
+        `failure` (DM-11 values). On success the server verifies amount,
+        currency `BDT`, reference, and status (security.md), then in one
+        transaction confirms the booking, keeps the seats `booked`, and
+        keeps the hold `bound` (INV-03 — T3 never changes hold status).
+        On failure the booking stays `pending_payment` and the hold is
+        kept so the Passenger may retry (BR-19). Idempotent: repeating a
+        settled attempt returns the stored outcome (security.md:
+        confirmation handling idempotent).
+
+        Confirmation and refund handling validate the provider payload
+        signature; mock payloads carry a test signature only.
+      parameters:
+        - $ref: "#/components/parameters/PaymentId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [outcome]
+              properties:
+                outcome:
+                  type: string
+                  enum: [success, failure]
+                  description: Simulated gateway result; no real money moves.
+                failureCode:
+                  type: string
+                  description: Required when outcome=failure.
+      responses:
+        "200":
+          description: Settled attempt with resulting booking status.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  payment: { $ref: "#/components/schemas/Payment" }
+                  booking: { $ref: "#/components/schemas/Booking" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Attempt already settled with a different outcome, or booking no longer pending.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /payments/{paymentId}:
+    get:
+      tags: [payments]
+      operationId: getPayment
+      summary: Payment attempt status (owner or Admin)
+      description: |
+        Passenger sees only their own attempts (FR-36). Admin may view all
+        payment records (FR-20, G-03) read-only (FR-37).
+      parameters:
+        - $ref: "#/components/parameters/PaymentId"
+      responses:
+        "200":
+          description: Payment.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Payment" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # -------------------------------------------------------------- tickets
+  /bookings/{bookingId}/ticket:
+    get:
+      tags: [tickets]
+      operationId: getTicketHtml
+      summary: Rendered ticket (FR-15, UC-07)
+      description: |
+        Owner-only. Confirmed bookings only; returns the HTML view the PDF
+        is generated from. [OPEN: PDF library choice (decisions Open).]
+      parameters:
+        - $ref: "#/components/parameters/BookingId"
+      responses:
+        "200":
+          description: HTML ticket.
+          content:
+            text/html:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Booking not confirmed.
+
+  /bookings/{bookingId}/ticket.pdf:
+    get:
+      tags: [tickets]
+      operationId: downloadTicketPdf
+      summary: Download ticket PDF (FR-15, FR-37)
+      description: |
+        Owner-only — Admin is explicitly denied ticket PDF download
+        (FR-37). Includes the public booking reference and Asia/Dhaka
+        times.
+      parameters:
+        - $ref: "#/components/parameters/BookingId"
+      responses:
+        "200":
+          description: PDF ticket.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Booking not confirmed.
+
+  # ---------------------------------------------------------------- admin
+  /admin/operators:
+    get:
+      tags: [admin]
+      operationId: adminListOperators
+      summary: List operators (Admin)
+      responses:
+        "200":
+          description: Paginated operators.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Paginated" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [admin]
+      operationId: adminCreateOperator
+      summary: Create an operator (FR-18)
+      description: Admin-only catalog management; multiple simulated operators in scope.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OperatorInput" }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Operator" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /admin/operators/{operatorId}:
+    put:
+      tags: [admin]
+      operationId: adminUpdateOperator
+      summary: Replace an operator (FR-18)
+      parameters:
+        - name: operatorId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OperatorInput" }
+      responses:
+        "200":
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Operator" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+    delete:
+      tags: [admin]
+      operationId: adminDeleteOperator
+      summary: Delete an operator (FR-18)
+      description: Deleting referenced catalog data must fail with 409 rather than orphan schedules.
+      parameters:
+        - name: operatorId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: Deleted. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /admin/routes:
+    post:
+      tags: [admin]
+      operationId: adminCreateRoute
+      summary: Create a route with ordered stops (FR-18)
+      description: Stop order defines the half-open segments used by inventory (BR-02).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RouteInput" }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Route" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /admin/trains:
+    post:
+      tags: [admin]
+      operationId: adminCreateTrain
+      summary: Create a train (FR-18)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TrainInput" }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Train" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /admin/schedules:
+    post:
+      tags: [admin]
+      operationId: adminCreateSchedule
+      summary: Create and publish a schedule (FR-18, FR-34)
+      description: Publishing opens sales for the schedule's service dates (BR-04, pending approval).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ScheduleInput" }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Schedule" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /admin/coaches:
+    post:
+      tags: [admin]
+      operationId: adminCreateCoach
+      summary: Create a coach layout (FR-18)
+      description: Layout rows drive seat labels in window > aisle > middle order (BR-10).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CoachInput" }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Coach" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /admin/fares:
+    post:
+      tags: [admin]
+      operationId: adminCreateFare
+      summary: Create a fare rule (FR-18)
+      description: New fares apply prospectively; existing bookings keep their frozen `fareSnapshot` (BR-06).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FareInput" }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Fare" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /admin/bookings:
+    get:
+      tags: [admin]
+      operationId: adminListBookings
+      summary: Look up all bookings (FR-20)
+      description: Admin view is read-only — no cancel, pay, or ticket-PDF actions (FR-37).
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Limit"
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending_payment, confirmed, cancelled]
+        - name: reference
+          in: query
+          schema: { type: string }
+        - name: ownerId
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Paginated bookings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Paginated" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /admin/payments:
+    get:
+      tags: [admin]
+      operationId: adminListPayments
+      summary: View all payment records (FR-20, G-03)
+      description: Read-only. No real payment data exists in scope; records are mock attempts.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Limit"
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, success, failure, abandonment]
+      responses:
+        "200":
+          description: Paginated payments.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Paginated" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /admin/audit:
+    get:
+      tags: [admin]
+      operationId: adminListAudit
+      summary: Audit events (FR-21, DM-13/DM-16)
+      description: |
+        Cross-cutting audit written by every module (05 AD-02).
+        [OPEN: POL-08 — admin approval limits and audit retention are not
+        approved, so retention window and any approval-required mutations
+        are unspecified.]
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Limit"
+        - name: entityType
+          in: query
+          schema: { type: string }
+        - name: entityId
+          in: query
+          schema: { type: string }
+        - name: actorId
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Paginated audit events.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Paginated"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/AuditEvent" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: session
+      description: |
+        Better Auth database-backed session cookie (POL-07, accepted
+        2026-12-04). httpOnly; the server resolves the session document and
+        the user's role (passenger | admin). Admin endpoints additionally
+        require role `admin`.
+
+  parameters:
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+      description: 1-based page number (FR-35 style pagination; exact scheme pending API-contract decision).
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 8, maxLength: 128 }
+      description: |
+        Client-generated key. Stored with scope + key + request fingerprint
+        + stored response (DM-13); same key with a different body returns
+        409. [OPEN: storage lifetime decided with POL-03.]
+    RouteId:
+      name: routeId
+      in: path
+      required: true
+      schema: { type: string }
+    ScheduleId:
+      name: scheduleId
+      in: path
+      required: true
+      schema: { type: string }
+    BookingId:
+      name: bookingId
+      in: path
+      required: true
+      schema: { type: string }
+      description: Booking `_id`. The public `reference` form is `/bookings/reference/{reference}`.
+    PaymentId:
+      name: paymentId
+      in: path
+      required: true
+      schema: { type: string }
+
+  responses:
+    BadRequest:
+      description: Malformed request (shape, types, or required field).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Unauthorized:
+      description: No valid session (FR-03).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Forbidden:
+      description: Authenticated but role or ownership check failed (FR-36, FR-37).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    NotFound:
+      description: No such resource, or hidden by ownership rules.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Conflict:
+      description: State conflict — duplicate key, stale hold, or idempotency fingerprint mismatch.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Unprocessable:
+      description: Semantically invalid input (e.g. alight <= board, unknown station pair).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    RateLimited:
+      description: Too many requests (NFR-08).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+
+  schemas:
+    Problem:
+      type: object
+      description: |
+        RFC 9457-style problem document (NFR-11, security.md). `code` is a stable
+        machine identifier; `message` is safe for display and never leaks
+        stack traces or internals (security.md).
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        code:
+          type: string
+          description: Stable error code, e.g. validation_error, hold_expired, idempotency_conflict.
+        detail: { type: string }
+        errors:
+          type: array
+          description: Field-level validation errors, when applicable.
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              message: { type: string }
+
+    Paginated:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {}
+        page: { type: integer }
+        limit: { type: integer }
+        total: { type: integer }
+        hasMore: { type: boolean }
+
+    UserSession:
+      type: object
+      required: [user]
+      properties:
+        user:
+          type: object
+          properties:
+            id: { type: string }
+            email: { type: string, format: email }
+            role:
+              type: string
+              enum: [passenger, admin]
+            status:
+              type: string
+              enum: [active, disabled]
+        expiresAt:
+          type: string
+          format: date-time
+          description: Session expiry from `auth_sessions` (database-backed, POL-07).
+
+    Operator:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        code: { type: string }
+    OperatorInput:
+      type: object
+      required: [name, code]
+      properties:
+        name: { type: string, maxLength: 120 }
+        code: { type: string, maxLength: 12 }
+
+    Station:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        code: { type: string }
+        zone: { type: string }
+
+    Route:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        stops:
+          type: array
+          description: Ordered stops; index = board/alight index used across the API.
+          items:
+            type: object
+            properties:
+              index: { type: integer, minimum: 0 }
+              stationId: { type: string }
+              name: { type: string }
+              offsetMin:
+                type: integer
+                description: Minutes from the route's first stop (planning value; confirmed bookings snapshot `departureAt`).
+    RouteInput:
+      type: object
+      required: [name, stops]
+      properties:
+        name: { type: string, maxLength: 120 }
+        stops:
+          type: array
+          minItems: 2
+          items:
+            type: object
+            required: [stationId, offsetMin]
+            properties:
+              stationId: { type: string }
+              offsetMin: { type: integer, minimum: 0 }
+
+    Train:
+      type: object
+      properties:
+        id: { type: string }
+        number: { type: string }
+        name: { type: string }
+        operatorId: { type: string }
+    TrainInput:
+      type: object
+      required: [number, name, operatorId]
+      properties:
+        number: { type: string, maxLength: 12 }
+        name: { type: string, maxLength: 120 }
+        operatorId: { type: string }
+
+    Schedule:
+      type: object
+      properties:
+        id: { type: string }
+        trainId: { type: string }
+        routeId: { type: string }
+        serviceDate:
+          type: string
+          format: date
+          description: Asia/Dhaka service date.
+        status:
+          type: string
+          enum: [draft, published]
+        departureAt:
+          type: string
+          format: date-time
+          description: UTC instant; rendered as Asia/Dhaka to users (06 §1).
+        stops:
+          type: array
+          items:
+            type: object
+            properties:
+              index: { type: integer }
+              stationId: { type: string }
+              arrivalAt: { type: string, format: date-time }
+              departureAt: { type: string, format: date-time }
+    ScheduleInput:
+      type: object
+      required: [trainId, routeId, serviceDate]
+      properties:
+        trainId: { type: string }
+        routeId: { type: string }
+        serviceDate: { type: string, format: date }
+        departureAt: { type: string, format: date-time }
+
+    Coach:
+      type: object
+      properties:
+        id: { type: string }
+        scheduleId: { type: string }
+        coachCode: { type: string }
+        seatClass:
+          type: string
+          description: e.g. AC_B, SNIGDHA, S_CHAIR — exact catalog is synthetic and admin-managed.
+        layout:
+          type: object
+          properties:
+            rows: { type: integer }
+            seatsPerRow: { type: integer }
+    CoachInput:
+      type: object
+      required: [scheduleId, coachCode, seatClass, layout]
+      properties:
+        scheduleId: { type: string }
+        coachCode: { type: string, maxLength: 8 }
+        seatClass: { type: string, maxLength: 24 }
+        layout:
+          type: object
+          required: [rows, seatsPerRow]
+          properties:
+            rows: { type: integer, minimum: 1 }
+            seatsPerRow: { type: integer, minimum: 1 }
+
+    Seat:
+      type: object
+      properties:
+        id: { type: string }
+        coachId: { type: string }
+        label: { type: string }
+        row: { type: integer }
+        position:
+          type: string
+          enum: [window, aisle, middle]
+          description: Ordering window > aisle > middle is BR-10.
+        state:
+          type: string
+          enum: [available, held, booked]
+          description: Relative to the requested segment and service date.
+
+    SeatMap:
+      type: object
+      properties:
+        scheduleId: { type: string }
+        serviceDate: { type: string, format: date }
+        board: { type: integer }
+        alight: { type: integer }
+        coaches:
+          type: array
+          items:
+            type: object
+            properties:
+              coachId: { type: string }
+              coachCode: { type: string }
+              seatClass: { type: string }
+              seats:
+                type: array
+                items: { $ref: "#/components/schemas/Seat" }
+
+    Availability:
+      type: object
+      properties:
+        scheduleId: { type: string }
+        serviceDate: { type: string, format: date }
+        board: { type: integer }
+        alight: { type: integer }
+        classes:
+          type: array
+          items:
+            type: object
+            properties:
+              seatClass: { type: string }
+              total: { type: integer }
+              available: { type: integer }
+              held: { type: integer }
+              booked: { type: integer }
+
+    Fare:
+      type: object
+      properties:
+        id: { type: string }
+        routeId: { type: string }
+        seatClass: { type: string }
+        seatType: { type: string }
+        perPassengerBdt:
+          type: integer
+          description: Whole BDT (06 §1). Server-side pricing only (BR-06).
+        currency:
+          type: string
+          enum: [BDT]
+        effectiveFrom: { type: string, format: date }
+    FareInput:
+      type: object
+      required: [routeId, seatClass, seatType, perPassengerBdt]
+      properties:
+        routeId: { type: string }
+        seatClass: { type: string }
+        seatType: { type: string }
+        perPassengerBdt: { type: integer, minimum: 0 }
+        effectiveFrom: { type: string, format: date }
+
+    SearchResult:
+      type: object
+      description: One bookable itinerary from unified search (FR-04, FR-27).
+      properties:
+        scheduleId: { type: string }
+        trainId: { type: string }
+        trainNumber: { type: string }
+        operatorId: { type: string }
+        routeId: { type: string }
+        serviceDate: { type: string, format: date }
+        board: { type: integer }
+        alight: { type: integer }
+        departureAt: { type: string, format: date-time, description: UTC; render Asia/Dhaka. }
+        arrivalAt: { type: string, format: date-time }
+        durationMin: { type: integer }
+        fareFromBdt:
+          type: integer
+          description: Lowest server-computed fare for the segment; full breakdown per class.
+        classes:
+          type: array
+          items:
+            type: object
+            properties:
+              seatClass: { type: string }
+              fareBdt: { type: integer }
+              available: { type: integer }
+
+    Reservation:
+      type: object
+      description: A seat hold created by T1 (07 §3); all-or-nothing.
+      required: [id, status, expiresAt, seats]
+      properties:
+        id: { type: string }
+        status:
+          type: string
+          enum: [active, bound, released]
+          description: DM-06 values. `active` = seats held; `bound` = bound to a pending booking and kept `bound` after confirmation (INV-03); `released` = freed by T4/T5. Expiry is lazy — an expired hold becomes `released` on next access, never a distinct state.
+        scheduleId: { type: string }
+        serviceDate: { type: string, format: date }
+        board: { type: integer }
+        alight: { type: integer }
+        expiresAt:
+          type: string
+          format: date-time
+          description: "Hold deadline (Asia/Dhaka policy). [OPEN: POL-03 duration not approved.]"
+        seats:
+          type: array
+          items:
+            type: object
+            properties:
+              seatId: { type: string }
+              coachId: { type: string }
+              label: { type: string }
+
+    Booking:
+      type: object
+      description: Booking document (DM-09) as exposed by the API.
+      required: [id, status]
+      properties:
+        id: { type: string }
+        reference:
+          type: string
+          description: "Public human-readable reference. [OPEN: format pending decisions Open.]"
+        ownerId: { type: string, description: Server-set from session (INV-07). }
+        scheduleId: { type: string }
+        trainId: { type: string }
+        routeId: { type: string }
+        status:
+          type: string
+          enum: [pending_payment, confirmed, cancelled]
+        journey:
+          type: object
+          properties:
+            board: { type: integer }
+            alight: { type: integer }
+            serviceDate: { type: string, format: date }
+            departureAt: { type: string, format: date-time }
+        holdId: { type: string }
+        passengers:
+          type: array
+          items:
+            type: object
+            description: "[OPEN: POL-05 fields provisional.]"
+            properties:
+              seatId: { type: string }
+              name: { type: string }
+              age: { type: integer }
+              phone: { type: string }
+        fareSnapshot:
+          type: object
+          description: Immutable at creation (BR-06, DM-09).
+          properties:
+            currency: { type: string, enum: [BDT] }
+            seatClass: { type: string }
+            perPassengerBdt: { type: integer }
+            totalBdt: { type: integer }
+            capturedAt: { type: string, format: date-time }
+            sourceFareId: { type: string }
+        cancellation:
+          description: Null until cancelled; records actor and time (DM-09, POL-01 pending).
+          oneOf:
+            - type: "null"
+            - type: object
+              properties:
+                actorId: { type: string }
+                actorRole: { type: string }
+                at: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        expiresAt:
+          type: string
+          format: date-time
+          description: Pending-booking hold deadline; expiry runs T4 (BR-19/BR-30).
+
+    Payment:
+      type: object
+      description: Mock payment attempt (DM-11). No real card or wallet data.
+      required: [id, status]
+      properties:
+        id: { type: string }
+        bookingId: { type: string }
+        status:
+          type: string
+          enum: [open, success, failure, abandonment]
+          description: "DM-11 `result`: open = `null` (attempt running); success/failure closed by T3/T6; abandonment closed by T4 on expiry."
+        method:
+          type: string
+          enum: [mock_card, mock_bkash, mock_nagad]
+        amountBdt: { type: integer }
+        currency: { type: string, enum: [BDT] }
+        failureCode: { type: string }
+        attemptSeq: { type: integer, description: "DM-11 `attemptSeq`: 1-based; retries take the next value and stay on the original hold (BR-19)." }
+        createdAt: { type: string, format: date-time }
+        settledAt: { type: string, format: date-time }
+
+    AuditEvent:
+      type: object
+      description: "Audit row (DM-16); written by every module (05 AD-02). Retention [OPEN: POL-08]."
+      properties:
+        id: { type: string }
+        actorId: { type: string }
+        actorRole: { type: string, enum: [guest, passenger, admin, system] }
+        action: { type: string }
+        entityType: { type: string }
+        entityId: { type: string }
+        at: { type: string, format: date-time }
+        metadata:
+          type: object
+          additionalProperties: true
+          description: Redacted — never contains tokens, passwords, or payment payloads (security.md).
