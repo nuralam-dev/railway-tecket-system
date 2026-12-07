@@ -56,6 +56,9 @@ reconciled.
 - CORS is deny-by-default — only the configured client origin.
 - State-changing requests require an anti-CSRF token in addition to
   SameSite (AD-07).
+  All unsafe `/api/v1` requests require `X-CSRF-Token`, obtained from the
+  no-store session/pre-auth bootstrap `GET /api/v1/csrf` (08 §5), while
+  trusted Origin and provider Fetch Metadata checks remain enabled.
 - Accept credentials and identity claims only over HTTPS at the API.
 
 ## Rate Limiting
@@ -64,8 +67,15 @@ reconciled.
   treat 429 as a normal outcome.
 - Limits complement idempotency keys (duplicate protection), never replace
   them (DM-13).
-- Numeric thresholds are not yet approved — record them in
-  [decisions.md](decisions.md) before treating them as fixed (08 §6).
+- Auth rate-limit thresholds are approved 2026-12-07 in
+  [decisions.md](decisions.md) (5/15min/IP register, 10/15min/IP login,
+  100/min/IP general);
+  non-auth numeric thresholds remain open (08 §6).
+  Hybrid account protection uses signed client cookies and normalized,
+  HMAC-keyed MongoDB counters: five failures per account/client start a
+  fixed non-extendable 15-minute cooldown; account-wide delay caps at
+  two seconds and never globally locks the account. Preserve IP limits,
+  generic errors, transaction-safe counters and legitimate access (08 §6).
 
 ## Seat Inventory
 

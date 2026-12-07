@@ -3,13 +3,16 @@
 Web application for searching train schedules, reserving seats, and booking
 tickets.
 
-**Status:** M2 scaffolding is in progress. The client scaffold is recorded in
-the roadmap; `server/` contains the Express backend foundation. Public liveness
-is available at `GET /api/v1/health`; business modules remain placeholders.
+**Status:** M3 identity is complete — **G-M3 passed 2026-12-08**. Cookie
+sessions, RBAC/ownership, CSRF, hybrid login throttling and frontend auth
+are implemented and verified. Next milestone: M4 search/schedules.
+See [M3 evidence](docs/roadmap.md).
+Public liveness is available at `GET /api/v1/health`; business modules
+remain placeholders.
 Product scope, architecture baseline, auth mechanism, repository layout, API
 contract, test strategy, and all open policies are approved in
 [docs/decisions.md](docs/decisions.md) (2026-12-04); payments are mock-only
-for the MVP; remaining open: rate-limit thresholds, product name/brand, PDF
+for the MVP; remaining open: non-auth rate-limit thresholds, product name/brand, PDF
 library choice.
 
 ## Stack
@@ -68,8 +71,9 @@ Replica-set provisioning and database connectivity were verified on
 2026-12-07 against a MongoDB Atlas M0 development cluster (commit and
 rollback exercised with temporary data; see `docs/roadmap.md`). Production
 requires a MongoDB URI and an HTTPS client origin;
-terminate HTTPS at the hosting reverse proxy. No auth or mutation endpoints
-exist yet. SIGINT/SIGTERM drain HTTP and close MongoDB within 10 seconds.
+terminate HTTPS at the hosting reverse proxy. Better Auth routes are mounted
+at `/api/v1/auth`; no business mutation endpoints exist yet.
+SIGINT/SIGTERM drain HTTP and close MongoDB within 10 seconds.
 
 Client commands from `client/` (Node.js 24 LTS and npm):
 
@@ -81,6 +85,26 @@ Client commands from `client/` (Node.js 24 LTS and npm):
 
 Copy `client/.env.example` to `client/.env.local`; `.env.local` stays
 git-ignored and must never hold real credentials.
+
+Frontend authentication uses `/sign-in` and `/register`, with role-aware
+navigation and sign-out. `/dashboard` and `/admin` are protected auth-only
+shells. The Better Auth client uses `NEXT_PUBLIC_API_URL` plus `/auth`
+and httpOnly session cookies; session tokens are never persisted in
+localStorage/sessionStorage. Server authorization remains authoritative.
+Unsafe API requests require `X-CSRF-Token`. Client auth/API helpers obtain
+fresh session-bound or signed pre-auth proof from `GET /api/v1/csrf` before
+each mutation; tokens are never persisted and mutations are not replayed.
+Login retains native IP limits and adds MongoDB-backed hybrid protection:
+five failures per account/signed-client start a non-extendable 15-minute
+cooldown; account-wide progressive delay caps at two seconds, without a
+global account lockout. Known/unknown accounts get the same safe errors.
+Run auth policy checks from `client/` with
+`node --experimental-strip-types --test lib/auth-policy.test.mjs lib/csrf-fetch.test.mjs`
+(Node 24). `node tests/auth-security.browser.mjs` runs persisted native
+Chrome/CDP checks with an isolated Chrome on port 9224, the client on 3000,
+and a test API on 4100 (configure `PORT=4100`, `BETTER_AUTH_URL=http://localhost:4100`,
+`CLIENT_ORIGIN=http://localhost:3000` when starting that API). The script
+documents URL overrides and cleans up its exact UUID fixture account.
 
 AI implementation is authorized for this foundation. Lint, type-check, and
 test tooling is configured for both apps; security guardrails still apply.

@@ -44,6 +44,7 @@ remaining open items are listed in §13.
 | `session`         | Server-side session records                             | Identity              | approved POL-07 (Better Auth)                                      |
 | `account`         | Login credentials per provider (Better Auth native: `credential` + password hash) | Identity              | DM-14; AD-07                                                |
 | `verification`    | Better Auth verification tokens (reserved; unused until reset flows land) | Identity              | AD-07                                                        |
+| `login_throttles` | Hybrid account/client and aggregate failure counters; HMAC keys, atomic leases, expiry | Identity | SEC-06; hybrid login policy approved 2026-12-08 |
 | `operators`        | Simulated operators                                     | Catalog               | FR-05, FR-23                                                |
 | `stations`         | Station registry                                        | Catalog               | FR-05, FR-24                                                |
 | `routes`           | Origin/destination plus ordered stops                   | Catalog               | FR-24, BR-02                                                |
@@ -212,13 +213,26 @@ Retention:
 | `bookings`, `payment_attempts` | 1 year after journey end                 | `purgeAt` Date + TTL index | approved 2026-12-04 (POL-05, BR-26)          |
 | `audit_events`                 | 1 year (default)                         | `purgeAt` Date + TTL index | approved 2026-12-04 (POL-08, BR-28)          |
 | `session`                     | Session lifetime                         | TTL `expiresAt`            | approved (POL-07: Better Auth)                  |
+| `login_throttles`              | Failure window/cooldown plus 60-second lease cleanup margin | TTL `purgeAt`; access-time expiry is authoritative | approved 2026-12-08 hybrid policy |
 | `idempotency_keys`             | Retry window; must exceed hold duration  | TTL `expiresAt`            | proposed; window ≥ hold duration (POL-03 approved 2026-12-04) |
 | `user`                        | Not specified by any requirement or rule | —                          | unresolved — see §13            |
 | `holds`                         | Not specified; released holds kept until a retention rule exists  | — (lazy release; never TTL, DM-06) | deferred — purge deferred (decisions.md)            |
 
-Guests hold no records: browsing creates no `user` document until
-registration (BR-25). Logs and audit records carry record IDs only, never
+Guests own no account/business records: browsing creates no `user` document
+until registration (BR-25). Failed anonymous login can create pseudonymous
+security counters, without revealing whether an account exists.
+Logs and audit records carry record IDs only, never
 passwords, tokens, or passenger fields (BR-26; security.md Logging).
+
+Identity security counters (`login_throttles`, approved 2026-12-08): `_id`
+is a domain-separated HMAC of normalized email, or account key plus the
+verified server-issued client nonce; `accountKey` links only opaque keys.
+`kind` is `account`/`pair`; `failures` is numeric; `windowEndsAt`,
+`cooldownUntil` and `purgeAt` are BSON Dates. `leases` is a bounded array
+of up to five `{id, expiresAt}` verification reservations. There are no
+plaintext identifiers or passwords. Unique `_id` gates admission; native
+Mongo transactions update pair/aggregate completion once. Expired leases,
+windows and cooldowns are checked on access; TTL is storage cleanup only.
 
 TTL discipline: the TTL indexes above delete only retention-expired
 documents (`purgeAt` or `expiresAt`); hold expiry is never a TTL index
@@ -230,6 +244,7 @@ documents (`purgeAt` or `expiresAt`); hold expiry is never a TTL index
 | ----------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------- |
 | `user`                 | `email`                                                                 | unique                                                           | approved (POL-07: Better Auth)             |
 | `session`              | `expiresAt`                                                             | TTL                                                              | approved (POL-07: Better Auth)                        |
+| `login_throttles`      | `_id` (implicit unique); `purgeAt` | unique key admission; TTL `expireAfterSeconds: 0` | approved hybrid policy 2026-12-08 |
 | `operators`, `stations` | `code`                                                                  | unique                                                           | FR-05                                 |
 | `routes`                | (`operatorId`, `code`)                                                  | unique                                                           | FR-23, FR-24                          |
 | `routes`                | (`_id`, `stops.seq`)                                                | unique multikey — distinct `seq` within a route (`_id` is the route identity; schema has no `routeId` field)                         | FR-24, BR-02                          |

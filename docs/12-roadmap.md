@@ -2,7 +2,7 @@
 
 | Field | Value |
 | --- | --- |
-| Status | Draft — implementation plan derived from approved specifications; no scaffolding or code |
+| Status | Implementation plan and canonical gates; current task status/evidence in roadmap.md |
 | Date | 2026-12-04 |
 | Derived from | [roadmap.md](roadmap.md) (phases and status), [decisions.md](decisions.md) (accepted entries, Open items), [05-architecture.md](05-architecture.md) (AD-01–AD-12), [09-quality.md](09-quality.md) (AC, CT, RG gates), [08-security.md](08-security.md) (SEC), [10-ui-ux.md](10-ui-ux.md) / [11-design-system.md](11-design-system.md) (UI) |
 | Related | [AGENTS.md](../AGENTS.md) (working instructions), [docs/README.md](README.md), [openapi.yaml](openapi.yaml), [security.md](security.md) |
@@ -10,10 +10,10 @@
 Scope: execution plan — milestones mapped to the existing roadmap phases,
 task dependencies, per-milestone acceptance gates, and the coding
 standards for implementation (TypeScript, module boundaries, naming,
-validation, error handling, testing, Git workflow, security). Excluded:
-scaffolding, application code, and every tooling choice still Open
-(repository layout, package manager, test strategy, API contract, PDF
-library).
+validation, error handling, testing, Git workflow, security). This document
+does not contain application code or choose unresolved tooling such as
+the PDF library. Accepted layout/package-manager/test/API choices live in
+decisions.md; implementation and verification evidence live in roadmap.md.
 
 Division of authority (no instruction is duplicated):
 
@@ -34,12 +34,12 @@ Division of authority (no instruction is duplicated):
 | M0 | Phase 0 — Workspace | — | done (guardrails, docs) | AGENTS.md, security.md |
 | M1 | Phase 1 — Requirements and architecture | M0 | blockers resolved 2026-12-04 (POL-01–POL-06/POL-08, repository layout, package manager, API contract, test strategy accepted); M1 closes when the remaining Phase 1 task (data-model approval) completes | 01–07, 10, 11 |
 | M2 | Phase 2 — Scaffold | M0; decisions accepted 2026-12-04 (repository layout + package manager, API contract) | done — G-M2 passed 2026-12-07 (lint/typecheck/tests green both apps; Vitest per accepted test strategy) | AD-10, AD-11, AD-12 |
-| M3 | Phase 3 — Identity | M2; POL-07 already resolved | in progress — foundation laid 2026-12-07 (Better Auth + Mongo adapter + mounting); gate G-M3 open | 08 §2–§3, 05 AD-07/AD-08 |
+| M3 | Phase 3 — Identity | M2; POL-07 already resolved | done — G-M3 passed/closed 2026-12-08; CSRF and revised hybrid throttle verified; evidence in roadmap.md | 08 §2–§6, 05 AD-07/AD-08 |
 | M4 | Phase 4 — Search and schedules + synthetic seed | M2 (guest-facing; M3 for the signed-in shell) | test strategy accepted 2026-12-04 (NFR-10 evidence via Vitest) | 06 §4, 09 §6, NFR-10 |
 | M5 | Phase 5 — Seat inventory | M3 (owner of holds), M4 (schedules) | — (POL-03 approved 2026-12-04) | 06 §5, 07, AD-11 |
 | M6 | Phase 6 — Bookings and fares | M5 | PDF library choice (criteria approved 2026-12-04; POL-02/04/05 approved) | 04 §2, 06 §6, 10 §5 |
 | M7 | Phase 7 — Payments (mock) | M6; POL-03 (approved) for expiry timing | — (POL-06 post-departure gate and POL-01 refunds approved 2026-12-04) | 07 §4, 08 §8, AD-09 |
-| M8 | Phase 8 — Admin and hardening | M3, M6 | rate-limit thresholds decision (08 §6); FR-19 inventory UI deferral (10 §12); POL-08 approved 2026-12-04 | 05 AD-02, 08 §11, 10 §6 |
+| M8 | Phase 8 — Admin and hardening | M3, M6 | non-auth rate-limit thresholds decision (08 §6; auth limits approved 2026-12-07); FR-19 inventory UI deferral (10 §12); POL-08 approved 2026-12-04 | 05 AD-02, 08 §11, 10 §6 |
 
 ```mermaid
 flowchart LR
@@ -63,6 +63,12 @@ FR-35 — P1) are buildable now that POL-01 is approved.
 Each milestone closes only when its gate passes and the evidence is
 recorded in [roadmap.md](roadmap.md) (AGENTS Verification). Gate criteria
 are reused from [09-quality.md](09-quality.md) §7 (RG) and §2 (AC).
+
+The named gate tests do not waive mandatory security controls. G-M3's
+2026-12-07 review retained account-based throttling and separate CSRF proof
+as blockers. Both are now implemented/tested under the approved revised
+hybrid policy; G-M3 passed 2026-12-08 (roadmap.md). No mandatory control
+was waived or deferred to obtain closure.
 
 | Gate | Milestone | Criteria | Trace |
 | --- | --- | --- | --- |
@@ -107,14 +113,16 @@ links its canonical source — standards are not restated here.
   baseline, auth (Better Auth), mock payments, payment retry, repository
   layout (`client/`, `server/`, npm), API contract (`/api/v1`,
   `openapi.yaml` canonical, separate types + Zod), test strategy (Vitest),
-  and POL-01–POL-06/POL-08 are accepted (2026-12-04); remaining open:
-  rate-limit thresholds, product name, concrete PDF library.
+  and POL-01–POL-06/POL-08 are accepted (2026-12-04); auth rate limits
+  accepted 2026-12-07; remaining open: non-auth rate-limit thresholds,
+  product name, concrete PDF library.
 
 ## 5. Flagged Gaps and Self-Check
 
-Gaps (carried, not decided): rate-limit thresholds (08 §6); concrete
+Gaps (carried, not decided): non-auth rate-limit thresholds (08 §6); concrete
 PDF library selection (criteria accepted 2026-12-04); product name and
 brand assets; FR-19 inventory UI deferral; no design exports (11 §1).
+G-M3's prior account-throttle/CSRF gaps are resolved (2026-12-08).
 Resolved 2026-12-04: repository layout/package manager, API contract,
 test strategy, POL-01–POL-06/POL-08; architecture.md and
 docs/README.md Approval Gate rows reconciled.

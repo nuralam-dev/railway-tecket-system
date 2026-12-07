@@ -52,6 +52,8 @@
 }
 
 :root {
+  --header-height: 5rem;
+  --header-shadow: 0 2px 8px color-mix(in srgb, var(--navy) 12%, transparent);
   /* Approved design tokens — docs/11-design-system.md §8 (light theme required) */
   --background: #f8fafc;
   --foreground: #0b1b33;
@@ -134,5 +136,6 @@
   }
   html {
     @apply font-sans;
+    scroll-padding-top: calc(var(--header-height) + 1rem);
   }
 }

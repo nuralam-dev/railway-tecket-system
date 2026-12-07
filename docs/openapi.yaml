@@ -27,7 +27,9 @@ info:
     duration). [OPEN: idempotency storage lifetime beyond hold expiry is
     decided with POL-03.]
 
-    Error bodies follow a single RFC 9457-style problem shape (NFR-11, security.md).
+    Business and middleware errors use the RFC 9457-style Problem shape.
+    Better Auth provider errors use AuthError/AuthRateLimited JSON as
+    documented below; CORS denials still use Problem.
 servers:
   - url: http://localhost:4000/api/v1
     description: Local development (Express API under the /api/v1 prefix; default port 4000)
@@ -78,12 +80,51 @@ paths:
                 required: [status]
                 properties:
                   status: { type: string, const: ok }
+  /csrf:
+    get:
+      tags: [auth]
+      operationId: getCsrfToken
+      summary: Obtain session-bound or pre-auth CSRF proof
+      security: []
+      description: |
+        Requires trusted client Origin, or same-origin fetch metadata for a
+        same-origin deployment. Returns a fresh random-nonce HMAC proof
+        bound to the current active session; guests receive a signed random
+        HttpOnly pre-auth context cookie. Lifetime is at most 15 minutes
+        and no later than session/context expiry. Tokens are not session
+        bearer tokens and must never be logged or persisted. Login/logout
+        transitions change the accepted binding. Send X-CSRF-Token on every
+        unsafe API request, including registration, login and logout.
+      responses:
+        "200":
+          description: CSRF proof; Cache-Control no-store. May set/clear the pre-auth context cookie and provision a signed login-client cookie.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+            Set-Cookie:
+              schema: { type: string }
+              description: HttpOnly, SameSite=Lax, host-only cookies. Pre-auth context lasts 15 minutes; signed railway.login_client lasts 30 days. Both use Secure and __Host- names in production.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [token, expiresAt]
+                properties:
+                  token: { type: string, description: Transient CSRF proof; never persisted. }
+                  expiresAt: { type: string, format: date-time }
+        "403": { $ref: "#/components/responses/Forbidden" }
   # ---------------------------------------------------------------- auth
   # Better Auth provider routes (synced to implementation 2026-12-07):
   # library path names, status codes, and response shapes are authoritative.
   # State-changing auth POSTs require a trusted Origin (403 otherwise).
+  # All unsafe API requests require X-CSRF-Token and trusted Origin.
+  # Hybrid account/client cooldown and bounded account-wide progressive
+  # throttling are implemented (08-security.md section 6, approved 2026-12-08).
   /auth/sign-up/email:
     post:
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
       tags: [auth]
       operationId: register
       summary: Register a Passenger account (UC-02)
@@ -125,16 +166,29 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AuthResult" }
-        "400": { $ref: "#/components/responses/BadRequest" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "422": { $ref: "#/components/responses/Unprocessable" }
-        "429": { $ref: "#/components/responses/RateLimited" }
+        "400": { $ref: "#/components/responses/AuthBadRequest" }
+        "403": { $ref: "#/components/responses/AuthForbidden" }
+        "422": { $ref: "#/components/responses/AuthUnprocessable" }
+        "429": { $ref: "#/components/responses/AuthRateLimited" }
 
   /auth/sign-in/email:
     post:
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
       tags: [auth]
       operationId: login
       summary: Log in (UC-02)
+      description: |
+        Send the signed HttpOnly railway.login_client cookie provisioned by
+        GET /csrf (production: __Host-railway.login_client) and X-CSRF-Token.
+        Missing/invalid client context returns 403 CLIENT_CONTEXT_REQUIRED.
+        Email is trimmed/lowercased. Five failures per account/client within
+        15 minutes start a fixed, non-extendable 15-minute cooldown (429
+        TOO_MANY_ATTEMPTS). Account-wide failures add progressive delay,
+        capped at two seconds; another legitimate client can still log in.
+        Known and unknown accounts have the same throttle/error behavior.
+        Preserve existing IP limits; never permanently lock the account.
+        Counter-storage failure returns safe 503 before issuing a session.
       security: []
       requestBody:
         required: true
@@ -155,16 +209,20 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AuthResult" }
-        "400": { $ref: "#/components/responses/BadRequest" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "429": { $ref: "#/components/responses/RateLimited" }
+        "400": { $ref: "#/components/responses/AuthBadRequest" }
+        "401": { $ref: "#/components/responses/AuthUnauthorized" }
+        "403": { $ref: "#/components/responses/AuthForbidden" }
+        "429": { $ref: "#/components/responses/AuthRateLimited" }
+        "503": { $ref: "#/components/responses/AuthUnavailable" }
 
   /auth/sign-out:
     post:
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
       tags: [auth]
       operationId: logout
       summary: End the current session (UC-02)
+      security: []
       description: Destroys the session server-side and clears the cookie; succeeds even when no session exists.
       responses:
         "200":
@@ -176,17 +234,20 @@ paths:
                 required: [success]
                 properties:
                   success: { type: boolean }
-        "403": { $ref: "#/components/responses/Forbidden" }
+        "403": { $ref: "#/components/responses/AuthForbidden" }
+        "429": { $ref: "#/components/responses/AuthRateLimited" }
 
   /auth/get-session:
     get:
       tags: [auth]
       operationId: getSession
       summary: Current session and role
+      security: []
       description: |
         Used by the client to render role-gated UI; the server remains
         authoritative (AD-04). Returns JSON `null` for a guest (no session)
-        rather than 401.
+        rather than 401; sessions for non-active (`disabled`) accounts are
+        revoked server-side, cleared, and return `null`.
       responses:
         "200":
           description: Active session with user, or `null` when unauthenticated.
@@ -196,6 +257,8 @@ paths:
                 oneOf:
                   - $ref: "#/components/schemas/UserSession"
                   - type: "null"
+        "403": { $ref: "#/components/responses/AuthForbidden" }
+        "429": { $ref: "#/components/responses/AuthRateLimited" }
 
   # ------------------------------------------------------------- catalog
   /operators:
@@ -569,6 +632,7 @@ paths:
         match, so a zero-match bind writes nothing — this contract's 409
         behavior is now the documented engine behavior.
       parameters:
+        - $ref: "#/components/parameters/CsrfToken"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
@@ -629,6 +693,7 @@ paths:
 
         `Idempotency-Key` required (DM-13).
       parameters:
+        - $ref: "#/components/parameters/CsrfToken"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
@@ -770,6 +835,7 @@ paths:
         and cancellation is the only path that releases `booked` seats
         (INV-03, DM-06).
       parameters:
+        - $ref: "#/components/parameters/CsrfToken"
         - $ref: "#/components/parameters/BookingId"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -832,6 +898,7 @@ paths:
         unexpired (BR-19, BR-30, approved 2026-12-04). `Idempotency-Key`
         required.
       parameters:
+        - $ref: "#/components/parameters/CsrfToken"
         - $ref: "#/components/parameters/BookingId"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -878,6 +945,7 @@ paths:
         Confirmation and refund handling validate the provider payload
         signature; mock payloads carry a test signature only.
       parameters:
+        - $ref: "#/components/parameters/CsrfToken"
         - $ref: "#/components/parameters/PaymentId"
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
@@ -996,6 +1064,8 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
     post:
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
       tags: [admin]
       operationId: adminCreateOperator
       summary: Create an operator (FR-18)
@@ -1022,6 +1092,7 @@ paths:
       operationId: adminUpdateOperator
       summary: Replace an operator (FR-18)
       parameters:
+        - $ref: "#/components/parameters/CsrfToken"
         - name: operatorId
           in: path
           required: true
@@ -1047,6 +1118,7 @@ paths:
       summary: Delete an operator (FR-18)
       description: Deleting referenced catalog data must fail with 409 rather than orphan schedules.
       parameters:
+        - $ref: "#/components/parameters/CsrfToken"
         - name: operatorId
           in: path
           required: true
@@ -1060,6 +1132,8 @@ paths:
 
   /admin/routes:
     post:
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
       tags: [admin]
       operationId: adminCreateRoute
       summary: Create a route with ordered stops (FR-18)
@@ -1081,6 +1155,8 @@ paths:
 
   /admin/trains:
     post:
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
       tags: [admin]
       operationId: adminCreateTrain
       summary: Create a train (FR-18)
@@ -1101,6 +1177,8 @@ paths:
 
   /admin/schedules:
     post:
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
       tags: [admin]
       operationId: adminCreateSchedule
       summary: Create and publish a schedule (FR-18, FR-34)
@@ -1122,6 +1200,8 @@ paths:
 
   /admin/coaches:
     post:
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
       tags: [admin]
       operationId: adminCreateCoach
       summary: Create a coach layout (FR-18)
@@ -1143,6 +1223,8 @@ paths:
 
   /admin/fares:
     post:
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
       tags: [admin]
       operationId: adminCreateFare
       summary: Create a fare rule (FR-18)
@@ -1266,6 +1348,12 @@ components:
         `admin`.
 
   parameters:
+    CsrfToken:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      schema: { type: string, maxLength: 200 }
+      description: Fresh proof from GET /csrf, bound to the current session or signed pre-auth context; trusted Origin is also required.
     Page:
       name: page
       in: query
@@ -1318,7 +1406,7 @@ components:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
     Forbidden:
-      description: Authenticated but role or ownership check failed (FR-36, FR-37).
+      description: Role/ownership denied, or CSRF proof/Origin missing or invalid (csrf_invalid / csrf_origin_invalid).
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -1342,6 +1430,69 @@ components:
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
+
+    # Auth endpoints (/auth/*) are served by Better Auth and return
+    # application/json {message, code} bodies — not the Problem document
+    # (synced to implementation 2026-12-07).
+    AuthBadRequest:
+      description: Validation or input error from the auth library.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/AuthError" }
+    AuthUnauthorized:
+      description: Invalid email or password.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/AuthError" }
+    AuthUnprocessable:
+      description: Registration rejected (duplicate email).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/AuthError" }
+    AuthUnavailable:
+      description: Login counter storage/admission unavailable; safe AUTH_UNAVAILABLE response, no new session issued.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/AuthError" }
+    AuthForbidden:
+      description: |
+        Missing/invalid X-CSRF-Token or untrusted/missing Origin is refused
+        by API CSRF middleware (Problem document, csrf_invalid / csrf_origin_invalid).
+        A foreign `Origin` is refused by
+        deny-by-default CORS (Problem document, `application/problem+json`),
+        a missing Origin on a cookie-bearing or cross-site request is refused
+        by the library CSRF guard (`AuthError`), and a valid-credential login
+        for a `disabled` account is refused (`AuthError` `ACCOUNT_DISABLED`).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+        application/json:
+          schema: { $ref: "#/components/schemas/AuthError" }
+    AuthRateLimited:
+      description: |
+        Too many requests. Approved thresholds 2026-12-07 (decisions.md):
+        registration 5 requests/15min/IP, login 10 requests/15min/IP
+        and general auth 100 requests/min/IP (native IP+path limits).
+        Hybrid policy approved 2026-12-08 adds five failures per normalized
+        account/signed-client within 15 minutes, then fixed 15-minute cooldown.
+        Account aggregate adds bounded delay (0/250/500/1000/2000ms) rather
+        than globally locking the account. Responses never reveal existence.
+      headers:
+        Retry-After:
+          description: Present on hybrid cooldown/admission denial; seconds before retry, 1–900. Rejected requests do not extend cooldown.
+          schema: { type: integer, minimum: 1, maximum: 900 }
+        X-Retry-After:
+          description: Seconds until the rate-limit bucket resets (non-standard header, library behavior).
+          schema: { type: integer }
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [message]
+            properties:
+              message:
+                type: string
+                example: Too many requests. Please try again later.
 
   schemas:
     Problem:
@@ -1368,6 +1519,21 @@ components:
               field: { type: string }
               message: { type: string }
 
+    AuthError:
+      type: object
+      description: |
+        Error body returned by the Better Auth endpoints under `/auth/*`
+        (application/json) — distinct from the `Problem` document used by
+        the rest of the API (synced to implementation 2026-12-07).
+      required: [message, code]
+      properties:
+        message:
+          type: string
+          description: Display-safe text; never leaks internals.
+        code:
+          type: string
+          description: Stable machine identifier (e.g. PASSWORD_TOO_SHORT).
+
     Paginated:
       type: object
       required: [items]
@@ -1386,8 +1552,12 @@ components:
       description: |
         Sign-up/sign-in response (Better Auth). `token` mirrors the
         session token set as the httpOnly cookie; browser clients must
-        rely on the cookie, never on this field (flagged 2026-12-07:
-        library default returns it in the body).
+        rely on the cookie and must never persist this field —
+        removal is not supported by the provider without breaking the
+        contract (assessed 2026-12-07: `autoSignIn: false` nulls it but
+        drops the session cookie that the contract requires, and mutating
+        the response breaks Better Auth's `AuthResult` contract). Flagged
+        as an accepted library default.
       properties:
         token: { type: string }
         redirect: { type: string, description: Present on sign-in when configured. }
@@ -1412,7 +1582,7 @@ components:
 
     UserSession:
       type: object
-      required: [user]
+      required: [user, session]
       description: Response of `GET /auth/get-session` for an authenticated caller.
       properties:
         user: { $ref: "#/components/schemas/AuthUser" }

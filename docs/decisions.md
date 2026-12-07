@@ -1,5 +1,146 @@
 # Decisions
 
+### 2026-12-08 — Hybrid login throttling (revised policy approved)
+
+- Supersedes the strict account-wide cutoff and resolves the pending
+  victim-lockout choice. Keep native IP limits and all CSRF controls.
+- Normalize identifiers by trim/lowercase, matching credential lookup;
+  HMAC account and account/client keys in MongoDB (no plaintext emails).
+  A server-issued random 256-bit, signed HttpOnly client cookie supplies
+  the client identity; body/header IDs and IP addresses never select it.
+  Secure host-only cookies are used in production. Cookie deletion can
+  create a new client, but cannot reset account-wide failure history.
+- Pair failure window: 15 minutes; the fifth failed credential attempt
+  starts a fixed 15-minute cooldown. Rejected requests never extend it.
+  Atomic expiring admission leases prevent concurrent requests from
+  exceeding the five-failure budget. Success clears only that pair's
+  failure history, not the account aggregate or other clients.
+- Aggregate failures use a separate fixed 15-minute window. Per-admitted
+  attempt delay: 0ms below 5 failures, 250ms at 5–9, 500ms at 10–19,
+  1000ms at 20–39, capped at 2000ms thereafter. Apply the same delay to
+  known/unknown accounts; no global account denial or serialized queue.
+  A fresh legitimate client remains able to authenticate under attack.
+- Mongo transactions finalize pair/account counters together and once
+  per admission. Expiring leases recover from interrupted requests;
+  expiry is checked on access, with TTL only for storage cleanup. Never
+  change user status or impose permanent lockout. Database failures fail
+  closed with safe errors. Invalid and nonexistent credentials share
+  counter behavior and safe responses. No extra dependencies.
+- Verification 2026-12-08: 28 unit/HTTP, 31 real-MongoDB integration,
+  6 client helper/policy tests and 8 browser security groups pass. Counter
+  completion commits before session insertion; outages at admission and
+  completion emit no session/cookie. G-M3 passed and closed; evidence in
+  roadmap.md. Homepage and CSRF work are preserved; no security waiver.
+
+### 2026-12-07 — G-M3 security blocker resolution (in progress)
+
+Historical stage; superseded by the approved hybrid policy and G-M3
+closure on 2026-12-08. CSRF was implemented without changing its policy.
+
+- User approved: account-based throttling after 5 failures per 15 minutes,
+  normalized identifiers, atomic MongoDB counters, bounded progressive
+  cooldown, no permanent lockout; retain the existing IP limits. A strict
+  global account cutoff inherently permits temporary victim denial, so
+  clarification of that tradeoff was requested before throttle changes.
+- User approved: cryptographically secure session-bound `X-CSRF-Token`,
+  including pre-auth protection, without weakening Better Auth cookies or
+  Origin/Fetch Metadata checks.
+- CSRF integration: safe `GET /api/v1/csrf` issues a 15-minute random-nonce
+  HMAC token bound to the server-resolved session ID, or to a signed,
+  random HttpOnly pre-auth context cookie (15-minute lifetime). Production
+  cookies use Secure/host-only naming. HMAC uses domain separation and
+  constant-time verification. Anonymous context is cleared on an
+  authenticated token fetch; login/logout change the accepted binding.
+- Token issuance requires the trusted client Origin, or same-origin fetch
+  metadata for a same-origin deployment. Responses are no-store; tokens
+  are returned only in JSON and held transiently in memory. Every unsafe
+  `/api/v1` request must supply a valid header and retain Origin checks.
+  No mutation is automatically replayed after a failure. Frontend request
+  helpers obtain a fresh token before each mutation; no token persistence.
+- M3 stays open until targeted security and browser tests pass. Homepage
+  files are fingerprinted and will not be edited by this task.
+- 2026-12-08 verification: CSRF is implemented and its unit, real-MongoDB
+  and browser checks pass (roadmap evidence). The earlier exclusion of
+  custom account throttling is superseded by the user's new authorization;
+  at that stage the strict-cutoff/victim-denial conflict still awaited
+  clarification; the later hybrid approval resolves it.
+
+### 2026-12-07 — Fixed public navigation and local photography
+
+- Status: accepted — explicit homepage refinement request.
+- Keep the shared role-aware header fixed above content, with a reserved
+  header-height offset, subtle token-colored shadow, bounded mobile menu
+  scrolling and anchor/focus clearance. Authentication behavior stays intact.
+- Extend the flat elevation rule only for this requested header shadow.
+  Replace homepage placeholder art with real Bangladesh train/destination
+  photographs, stored in `client/public/images/`, with source/license credits.
+  Use Next.js Image, responsive sizes, hero preload and lazy route images;
+  photographs illustrate destinations, never live services or availability.
+
+### 2026-12-07 — G-M3 closure review: NO-GO
+
+Historical outcome, superseded by the verified 2026-12-08 closure above.
+
+- Status: review finding; no security exception or new policy approved.
+- Reuse the M3 server 17/17 unit/HTTP + 20/20 integration and client
+  3/3 policy + 16 browser scenario-group evidence in roadmap.md.
+  Auth, session invalidation, role/ownership guards, and frontend auth
+  pass within the implemented foundation/fixture scope. Domain endpoints
+  still require their own checks when introduced in later milestones.
+- Account-based login throttling remains unimplemented. Existing limits
+  key by IP + path; they do not satisfy account-based protection. Key,
+  threshold, window and storage choices need approval before implementation;
+  no account-disabling lockout or implicit deferral is accepted here.
+- Newly explicit spec conflict: AD-07, SEC-05, security.md and ST-03
+  require a separate anti-CSRF token in addition to SameSite. The current
+  provider configuration checks Origin/Fetch Metadata, and successful
+  auth tests send no separate token. These checks do not establish that
+  token requirement. It remains mandatory unless explicitly revised by
+  the user; no protection is disabled or silently redefined by this review.
+- OpenAPI documentation corrections only: public/null session lookup,
+  required session member, general-auth 429 responses and the existing
+  provider error-envelope exception. E2E-10 duplicate-email expectation
+  reconciled to the approved 422 contract. See roadmap.md for the matrix.
+- Outcome: M3 remains open. Next milestone is M4 (search/schedules;
+  guest-facing work depends on M2, signed-in shell depends on M3).
+
+### 2026-12-07 — Public homepage presentation
+
+- Status: accepted — explicit user request for the complete responsive homepage.
+- Apply the repository UI/UX skill at `.claude/skills/ui-ux/SKILL.md`,
+  existing tokens and primitives. No skill exception is needed; the skill
+  was located after checking the available-skills catalog.
+- The requested hero, benefits, steps, FAQ and footer supersede Stitch
+  UI-01's “no marketing hero” direction for this page. No Stitch exports
+  exist; use UI-00/UI-01 and the design specifications as references.
+- Deliver one M4 presentation task only; preserve existing authentication.
+  Use clearly labelled synthetic route examples without availability or
+  fare claims. Search validates station choices and Asia/Dhaka dates,
+  then explains that live search is not connected. No result route,
+  booking engine, catalog seed, dependency or brand decision is included.
+
+### 2026-12-07 — Frontend authentication integration
+
+- Status: approved by user (2026-12-07).
+- Temporary exception: user explicitly approved proceeding without the
+  unavailable `ui-ux` skill for this frontend authentication task only.
+  `10-ui-ux.md`, `11-design-system.md`, and Stitch UI-00/UI-02/UI-03 are
+  the design sources. AGENTS.md and security controls remain unchanged.
+- Use the Better Auth React client (same version as the server) with the
+  existing `NEXT_PUBLIC_API_URL` plus `/auth`, credentialed cookies and
+  no stored bearer tokens. Client types remain separate from server modules.
+- Follow `/sign-in`, `/register`, `/dashboard`, `/admin` from UI §2.
+  Route shells contain no business functionality. UI role checks complement
+  the existing backend authorization. Return destinations must be local
+  and limited to the authenticated role's route namespace.
+- Contract reconciliation: Stitch UI-02 omits registration name and mentions
+  duplicate-email 409; OpenAPI requires name and returns 422, so the form
+  follows OpenAPI. Password recovery is not exposed as a dead link because
+  it has no configured delivery/approved implemented flow in this task.
+- Protected route layouts verify cookies with the existing API server-side;
+  client session guards additionally handle expiry, sign-out, role changes,
+  and errors. No browser-only claim substitutes for API authorization.
+
 Record durable decisions here before implementation. Keep entries short.
 Open policies from [01-brief.md](01-brief.md) §9 are written P1–P8 there;
 referenced here and in [02-requirements.md](02-requirements.md) as
@@ -24,6 +165,46 @@ POL-01–POL-08.
 - Context: the user authorized AI implementation, superseding earlier placeholder-only/manual-coding requests for this foundation.
 - Decision: implement the M2 backend foundation with the requested dependencies, preserving AD-02/AD-03 and all security guardrails. No standing manual-only rule was found in AGENTS.md; historical placeholder-task evidence remains historical. Document `GET /api/v1/health` as public liveness (`200 {"status":"ok"}`), not database readiness; no prior health path was specified. Use local port 3001 as already shown in OpenAPI. MongoDB URI is optional outside production for foundation-only development; production requires it. A configured database must connect, ping, and identify as a replica set before HTTP starts; failures abort startup. No business routes exist in disconnected development.
 - Consequences: MongoDB connectivity remains unverified when configuration is absent. Never log connection strings or raw errors. Graceful shutdown drains HTTP then closes MongoDB, with a 10-second deadline. JSON bodies are capped at 100 KiB (framework default made explicit); this is not a rate-limit policy. Auth, CSRF-protected mutations, and business features remain future tasks.
+
+### 2026-12-07 — M3 server-side RBAC and ownership guards (`authorize.ts`)
+
+- Status: accepted (user-approved 2026-12-07)
+- Context: M3 requires reusable server-side role and ownership guards aligned with `03-user-flows.md` §3–§4, `08-security.md` SEC-03, FR-03, FR-36, FR-37, and AD-08 without implementing booking or railway domain features yet.
+- Decision:
+  - Implement `requireRole`, `requireOwnership`, `assertOwnership`, and `checkOwnership` in `server/src/middleware/authorize.ts`, reusing `authenticate.ts` (`request.auth` resolved from Better Auth database-backed cookies via `modules/identity/index.ts`, AD-03).
+  - Roles are strictly `'passenger' | 'admin'` (`UserRole`); Guest is unauthenticated (missing/invalid/inactive session → `401 unauthorized`), never a database role.
+  - Deny by default: empty `requireRole()` refuses all authenticated callers (`403 forbidden`), and `requireRole` / `requireOwnership` automatically invoke `authenticate` if `request.auth` is unset.
+  - `requireOwnership(resolveOwnerId, policy)` resolves `ownerId` server-side (preventing IDOR; never trusting client-supplied `ownerId`), returns `404 not_found` when the resource is absent, supports `allowAdmin: false` (owner-only, e.g., FR-37 ticket PDF denial for Admin) vs `allowAdmin: true` (owner-or-Admin, e.g., FR-15/FR-20/FR-29), and supports `failureMode: 'forbidden' | 'not_found'` (`403` vs `404` resource hiding per SEC-03).
+- Consequences: `authorize.ts` provides composable guards ready for M4–M8 routes; M3 RBAC tests exercise isolated fixtures without introducing business collections or routes.
+  - Admin-excluded operations also require the Passenger role; ownership
+    alone is not an operation grant. Empty owner IDs fail closed even
+    with an Admin override. Fixture accounts use UUID run identifiers;
+    cleanup targets exact generated emails, never shared prefix matches.
+
+### 2026-12-07 — M3 login, logout, session middleware, and account-throttling assessment
+
+- Status: accepted (user-approved 2026-12-07)
+- Context: M3 requires login, logout, reusable typed `authenticate` middleware, inactive-user rejection, cookie-only sessions, and assessing account-based login throttling without enabling account-lockout abuse.
+- Decision:
+  - Reuse Better Auth `/auth/sign-in/email`, `/auth/sign-out`, `/auth/get-session`, and `auth.api.getSession` via the identity module boundary (`resolveRequestAuth` in `modules/identity/index.ts`, AD-03). `authenticate.ts` validates the `httpOnly` cookie server-side, attaches typed `request.auth` (`user` + `session` without `token`), and rejects missing, invalid, expired, logged-out, or inactive sessions with `401 unauthorized` (`application/problem+json`).
+  - Enforce `user.status === 'active'` on login via `databaseHooks.session.create.before` (`403 ACCOUNT_DISABLED` after password verification, so wrong passwords still return `401 INVALID_EMAIL_OR_PASSWORD` with no account disclosure) and on `/get-session` via `hooks.after` (deletes session, clears cookie, returns `null`).
+  - Retain cookie-only session transport (`better-auth.session_token`); Bearer/body tokens are not accepted, and response-body `token`s remain flagged and never persisted client-side.
+- Assessment & flagged unresolved decisions (account-based login throttling):
+  - Naive per-account lockout (disabling `user.status` or blocking all IPs after N failures) creates an unauthenticated account-lockout DoS vector and risks user enumeration. Safe account-based throttling requires per-`(IP, normalizedEmail)` or uniform short-window per-account `429` throttling that never disables accounts or reveals email existence.
+  - Better Auth `1.7.29` natively keys `rateLimit` strictly on `(IP, path)` (`10/15min/IP` on `/sign-in/email`) with no custom key hook or per-account throttling plugin. Adding custom throttling middleware/shared store and selecting per-account thresholds remain **unresolved decisions** (flagged).
+
+### 2026-12-07 — Auth rate limits and M3 passenger registration
+
+- Status: accepted (user-approved 2026-12-07)
+- Context: auth rate-limit thresholds were open (08-security.md §6); M3 passenger registration requires enforcing approved auth limits, matching `openapi.yaml` input bounds, using cookie-based sessions, and assessing response-body `token` removal.
+- Decision:
+  - Configure Better Auth's built-in `rateLimit` (`enabled: true` in all environments, in-memory storage): general auth 100 requests/min/IP (`window: 60, max: 100`), `/sign-up/email` 5 requests/15min/IP (`window: 900, max: 5`), `/sign-in/email` 10 requests/15min/IP (`window: 900, max: 10`).
+  - Enforce `name` (trimmed 1–128 chars) and `email` (≤ 254 chars) via Better Auth `hooks.before` (`createAuthMiddleware`) alongside built-in email format, password length (8–128), duplicate-email rejection (422), scrypt hashing, and `databaseHooks` forcing `role: "passenger"` / `status: "active"`.
+  - Keep Better Auth's response-body `token` intact; clients rely solely on the `httpOnly` cookie (`better-auth.session_token`) and never persist tokens client-side.
+- Consequences and flagged unsupported controls:
+  - **Account-based login protection unsupported:** Better Auth's built-in rate limiter keys strictly on `IP + path` (`createRateLimitKey(ip, path)`); per-account/email throttling or account lockout is not supported without custom auth logic (excluded). Default memory storage is per-process (single-instance assumption).
+  - **Response-body `token` removal unsupported without breaking provider contract:** `emailAndPassword.autoSignIn: false` nulls `token` but skips session creation and omits the required `Set-Cookie`; mutating responses in `hooks.after` breaks Better Auth's `AuthResult` contract (`token` required on sign-in metadata/SDK).
+  - Non-auth rate-limit thresholds (booking/payment mutations, search) remain open for M8.
 
 ### 2026-12-07 — Better Auth native account/session schema
 
@@ -239,8 +420,7 @@ POL-01–POL-06 and POL-08.
 
 Remaining open:
 
-- Rate-limit thresholds — no NFR value exists (08-security.md §6)
+- Non-auth rate-limit thresholds (booking/payment mutations, search) — auth limits approved 2026-12-07 above; non-auth thresholds have no NFR value (08-security.md §6)
 - Product name and brand assets (11-design-system.md §1)
 - Concrete PDF library selection — recorded when the ticketing milestone starts (criteria accepted 2026-12-04)
 - Booking-reference format — openapi marks the value [OPEN] (openapi.yaml; 06 §1)
-- `sessions` vs `auth_sessions` collection naming — 06 §1 vs the Better Auth default; flagged for the scaffold task

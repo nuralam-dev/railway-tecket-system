@@ -116,6 +116,13 @@ branding, no card fields. UI design only — no code.
 
 ### UI-01 — Search home `/` (step 1) — approved (FR-01, FR-04, UC-01, JG-1)
 
+2026-12-07 implementation extension: the user explicitly requested hero,
+benefits, how-it-works, FAQ and footer sections. That request supersedes
+the original no-marketing-hero instruction below. The current homepage
+uses synthetic route inspiration without fare/availability claims and
+validates the planner locally until search APIs exist; see decisions.md
+and 10-ui-ux.md §3. Original API-backed states remain future M4 work.
+
 ```text
 Search home screen: a prominent search card with origin select,
 destination select, departure date picker, and a primary "Search

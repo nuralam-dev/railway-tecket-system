@@ -56,7 +56,45 @@ px- colors, or arbitrary values in pages.
 | Z-index | base → sticky header → overlay (dialog/sheet) → toast; no other layers | 10 §3 sticky shell |
 | Size | `--target-min: 24px` — the minimum interactive target everywhere | NFR-13 (WCAG 2.2 AA 2.5.8) |
 
+Homepage refinement (user-approved 2026-12-07): the fixed shared header
+may use one subtle navy-tinted shadow. Its reserved height is 80px;
+content and anchor offsets use the same CSS token. Header z-index 40,
+skip-link z-index 50; mobile navigation scrolls within the remaining
+dynamic viewport. Destination photographs use consistent 3:2 crops;
+the hero uses a 4:3 crop, existing radii and semantic colors.
+
+CMP-28 refinement (user-approved 2026-12-08): reuse `navy` and
+`primary-foreground` for the photographic overlay, translucent glass cards,
+white text and borders. Backdrop blur, existing card radii, 200ms hover
+transitions and a small upward hover translation are scoped to this section;
+disable transitions and translation under `prefers-reduced-motion`.
+The local background loads lazily through Next.js Image with `sizes="100vw"`.
+
 ## 3. Typography (DS-02) — proposed
+
+CMP-30 refinement (user-approved 2026-12-08): navy surface, primary-foreground
+text, translucent white icon tiles and borders; card/foreground planner CTA
+with accent hover. Token-based spacing and radii, 200ms color transitions
+disabled under reduced motion, visible keyboard focus. No gradients/shadows.
+
+CMP-26 refinement (user-approved 2026-12-08): use existing large homepage
+headings, `card`/`border` surfaces, `muted` metadata, `accent` icon tiles and
+primary planner links. Existing rounded corners, 200ms border/color/image
+hover transitions and reduced-motion overrides; no decorative shadows or
+gradients. Location chips use a near-opaque card surface for photo contrast.
+
+CMP-29 refinement (user-approved 2026-12-08): match homepage section headings,
+use `card`/`border` disclosure surfaces, `accent`/`accent-foreground` for
+number and icon tiles and open-state accents, `muted` for the planner prompt.
+Use existing radii, 200ms color/icon transitions and reduced-motion overrides.
+No decorative shadows or gradients.
+
+CMP-27 refinement (user-approved 2026-12-08): use `muted` for the neutral
+section surface, `card` for feature hover, `accent`/`accent-foreground` for
+Lucide icon tiles, existing rounded corners, generous token-based spacing
+and 200ms color/border transitions disabled under reduced motion. No shadows
+or gradients. The local illustrative image uses lazy Next.js Image with
+responsive sizes and a reserved aspect ratio.
 
 | Role | Size (desktop / mobile) | Weight | Line height | Use |
 | --- | --- | --- | --- | --- |
@@ -171,6 +209,13 @@ shadcn/ui mapping column restates the need→component mapping from
 | CMP-24 | Pagination | table pagination | disabled bounds, loading | `pagination` | 10 §10, openapi paging |
 
 ## 9. Custom Railway Components (proposed)
+
+Homepage presentation extension (2026-12-07, explicit user request):
+**CMP-25 HomeHero**, **CMP-26 PopularRoutes**, **CMP-27 HomeBenefits**,
+**CMP-28 HowItWorks**, **CMP-29 HomeFaq**, **CMP-30 SiteFooter**.
+These are static section compositions of existing tokens, icons and cards;
+CMP-04 SearchCard owns local input state. Native select/date/details
+controls provide keyboard behavior without additional dependencies.
 
 Not covered by stock shadcn/ui — built from primitives, kept in
 `components/railway/` (§10), and driven only by server values:

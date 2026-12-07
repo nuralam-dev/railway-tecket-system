@@ -1,0 +1,64 @@
+Homepage photography — downloaded 2026-12-07
+
+The Unsplash photographs listed below are offered under the Unsplash License;
+the separately listed user-supplied image has its own source information:
+https://unsplash.com/license
+License permits downloading, copying, modifying and using photographs for
+commercial and non-commercial purposes. Do not sell unmodified photographs
+or compile them into a competing image service. Photographer attribution is
+appreciated; credits are provided here and linked from the homepage footer.
+These images illustrate places, not current railway services or availability.
+
+bangladesh-train.jpg
+Photographer: Ashique Anan Abir (@abir89)
+Location: Sylhet, Bangladesh
+Source: https://unsplash.com/photos/pMf7c5w7Dmc
+Download: https://images.unsplash.com/photo-1644770633699-5129770e0404?fit=max&w=1600&q=85&fm=jpg
+
+chattogram-lake.jpg
+Photographer: Tushar Das
+Location: Chittagong District, Bangladesh (per photographer's description)
+Source: https://unsplash.com/photos/uwq0MOyq6Kc
+Download: https://images.unsplash.com/photo-1719081833289-0a26ecc5b865?fit=max&w=1200&q=85&fm=jpg
+
+sylhet-tea-garden.jpg
+Photographer: Sazzad Bin Jafor (@sazzad171)
+Location: Lakkatura, Sylhet, Bangladesh
+Source: https://unsplash.com/photos/Tpbag2IJBMo
+Download: https://images.unsplash.com/photo-1667120205301-a2a3a886886e?fit=max&w=1200&q=85&fm=jpg
+
+rajshahi-river.jpg
+Photographer: Asim A Z Zim (@asimazzimphotography)
+Location: T Badh, Rajshahi, Bangladesh
+Source: https://unsplash.com/photos/urJVfCx0HJw
+Download: https://images.unsplash.com/photo-1743542498905-b1e32377c513?fit=max&w=1200&q=85&fm=jpg
+
+Processing: downloaded JPEG versions resized to maximum width 1600px (hero)
+or 1200px (destinations) by Unsplash's image CDN at quality 85. Website uses
+responsive CSS object-fit crops and Next.js-generated optimized versions.
+The downloaded Unsplash photographs are not AI-generated assets.
+
+Modern Train Cabin with Scenic Views.png — current Why Choose Us image
+Source: local image supplied by the user, selected 2026-12-08.
+Creator/license not supplied; no Unsplash attribution applies to this asset.
+Served locally through Next.js Image with lazy loading and responsive sizes.
+Illustrative cabin; does not depict a service offered by this app.
+
+train-interior.jpg — previous illustrative Why Choose Us image (unused)
+Photographer: Patrick Shaun (@xiexianghua)
+Source: https://unsplash.com/photos/iEcG-os1ea4
+License: https://unsplash.com/license
+Download: https://images.unsplash.com/photo-1780736942319-84b213b190b1?fit=max&w=1400&q=85&fm=jpg
+Processing: maximum width 1400px, JPEG quality 85, downloaded 2026-12-08.
+Served locally through Next.js Image with lazy loading and responsive sizes.
+Illustrative train interior; does not depict a service offered by this app.
+
+bangladesh-train-sunset.jpg — replacement homepage banner
+Photographer: Farhan Reza
+Location: Nilphamari District, Bangladesh
+Source: https://unsplash.com/photos/CUJDOXCd8xI
+License: https://unsplash.com/license
+Download: https://images.unsplash.com/photo-1646721116915-a0966fd38e15?fit=crop&crop=bottom&w=2400&h=1400&q=85&fm=jpg
+Processing: bottom-aligned landscape crop at 2400 x 1400, quality 85,
+downloaded 2026-12-07. Responsive object-fit positioning keeps the train
+in the mobile crop. Existing banner overlay and content remain unchanged.

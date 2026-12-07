@@ -6,6 +6,8 @@
  * `Problem` schema (docs/openapi.yaml, NFR-11).
  */
 
+import { csrfFetch } from "./csrf-fetch";
+
 export interface Problem {
   type: string;
   title: string;
@@ -69,7 +71,7 @@ export async function apiFetch<T>(
     headers.set("Content-Type", "application/json");
   }
 
-  const response = await fetch(resolveUrl(path), {
+  const response = await csrfFetch(resolveUrl(path), {
     ...init,
     headers,
     // Session cookies are httpOnly (AD-07); always send and accept them.

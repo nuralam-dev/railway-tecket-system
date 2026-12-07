@@ -32,6 +32,11 @@ contract, test strategy, and POL-01–POL-06/POL-08 are approved in
 thresholds, product name, concrete PDF library selection. Payments are
 mock-only for the MVP.
 
+G-M3 passed/closed 2026-12-08: CSRF and the revised hybrid account/client
+throttle are implemented and verified. No controls were waived; see
+[roadmap.md](roadmap.md) M3 and
+[08-security.md](08-security.md) §5–§6.
+
 ## Workflow
 
 1. Read `AGENTS.md` and the docs relevant to the task.

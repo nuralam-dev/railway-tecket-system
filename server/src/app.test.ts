@@ -2,6 +2,7 @@ import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { app } from './app.js';
 import { env } from './config/env.js';
+import { csrfHeaders } from './test-support/csrf.js';
 
 describe('health endpoint', () => {
   it('returns liveness with no-store and no server fingerprint', async () => {
@@ -32,6 +33,7 @@ describe('error handling', () => {
   it('rejects malformed JSON without echoing the submitted body', async () => {
     const response = await request(app)
       .post('/api/v1/health')
+      .set(await csrfHeaders(app))
       .set('Content-Type', 'application/json')
       .send('{"broken":');
 
@@ -47,6 +49,7 @@ describe('error handling', () => {
   it('rejects JSON bodies over the 100 KiB cap', async () => {
     const response = await request(app)
       .post('/api/v1/health')
+      .set(await csrfHeaders(app))
       .set('Content-Type', 'application/json')
       .send(JSON.stringify({ filler: 'x'.repeat(101 * 1024) }));
 

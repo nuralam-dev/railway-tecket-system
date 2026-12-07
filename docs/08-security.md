@@ -26,7 +26,8 @@ ID scheme: **SEC** = security control, **RISK** = register entry. Status:
 **approved derivation** (follows from an approved requirement or decision),
 **proposed / pending** (recommended default, not approved — no row remains
 so gated: POL-05/POL-08 retention and POL-01 tiers were approved
-2026-12-04; only rate-limit thresholds are still open).
+2026-12-04; auth rate-limit thresholds were approved 2026-12-07; only
+non-auth rate-limit thresholds remain open).
 
 ## 1. Threat Model
 
@@ -68,8 +69,8 @@ post-departure gate gap is carried as RISK-10.
 
 | ID | Control | Trace |
 | --- | --- | --- |
-| SEC-01 | Better Auth with database-backed sessions: the browser holds an httpOnly session cookie (`better-auth.session_token`; `Secure`, `SameSite=Lax`); the server resolves the stored `session` document and the user's role on every protected request; sessions expire via a TTL on `expiresAt`. Guests are unauthenticated — no `user` document and no session until registration | POL-07 accepted 2026-12-04; AD-07; DM-14, DM-15; FR-02, FR-22; BR-25; openapi `sessionCookie` |
-| SEC-02 | Passwords stored only as hashes in `account.password` (provider `credential`) via the memory-hard KDF delegated to Better Auth (argon2id-class, AD-07); registration/login/logout/reset flows follow the library; password length per contract (8–128) | AD-07; DM-14; decisions: *Auth: Better Auth*; openapi `/auth/*` |
+| SEC-01 | Better Auth with database-backed sessions: the browser holds an httpOnly session cookie (`better-auth.session_token`; `Secure`, `SameSite=Lax`); the server resolves the stored `session` document and the user's role/status on every protected request via `authenticate.ts` (`resolveRequestAuth`); inactive (`status !== 'active'`) accounts are blocked at sign-in (`403 ACCOUNT_DISABLED`) and invalidated on session read (`null` + `401`); sessions expire via a TTL on `expiresAt`. Guests are unauthenticated — no `user` document and no session until registration | POL-07 accepted 2026-12-04; AD-07; DM-14, DM-15; FR-02, FR-22; BR-25; openapi `sessionCookie` |
+| SEC-02 | Passwords stored only as hashes in `account.password` (provider `credential`) via the memory-hard KDF delegated to Better Auth (`scrypt` default, AD-07); registration/login/logout/reset flows follow the library; password length per contract (8–128) | AD-07; DM-14; decisions: *Auth: Better Auth*; openapi `/auth/*` |
 
 Identity is verified server-side for every protected request; no
 client-supplied identity claim is trusted (AD-07 trust boundary).
@@ -90,7 +91,17 @@ BR-24, INV-07); Admin may view all booking and payment records but cannot
 create bookings or download passenger ticket PDFs (FR-37, INV-11); Guests
 own nothing persistent (BR-25). Failures map to 401 (no session), 403
 (role/ownership denied), or 404 (resource hidden by ownership) per
-openapi responses.
+openapi responses. Implemented via `server/src/middleware/authorize.ts`
+(`requireRole`, `requireOwnership`, `assertOwnership`, `checkOwnership`)
+layered over `server/src/middleware/authenticate.ts` (`request.auth`).
+
+Guard configuration is operation-specific: `requireRole('passenger')`
+or `allowedRoles: ['passenger']` excludes Admin from booking creation and
+ticket downloads. Ownership alone does not grant an operation. Admin
+inspection explicitly opts into `allowAdmin: true`; missing resource
+owners still fail closed. Owner resolvers load stored ownership through
+the owning module's public interface, never from body/query/header claims.
+No business routes are introduced by the M3 guard implementation.
 
 Verification: 100% of unauthorized-access tests on protected endpoints
 denied — NFR-04, NFR-11, S5, BC-14, BC-15.
@@ -116,22 +127,66 @@ denied — NFR-04, NFR-11, S5, BC-14, BC-15.
   no wildcard origin together with credentialed requests (AD-07).
 - State-changing requests require an anti-CSRF token in addition to
   `SameSite=Lax` (AD-07).
+  Implemented 2026-12-08: every unsafe `/api/v1` request requires
+  `X-CSRF-Token`. `GET /api/v1/csrf` returns a no-store random-nonce HMAC
+  proof, bound to the resolved active session ID or a signed HttpOnly
+  pre-auth context cookie. Proof/context lifetime is at most 15 minutes;
+  authenticated proof also expires no later than its session. Constant-time
+  signature comparison, domain separation and per-transition bindings
+  reject tampering, substitution and old-session replay. Anonymous context
+  is cleared on authenticated bootstrap. Production context cookies are
+  Secure, host-only (`__Host-railway.csrf_context`), SameSite=Lax, Path=/.
+  Bootstrap requires trusted Origin, or same-origin fetch metadata when
+  client/API origins coincide. Mutations additionally require trusted
+  Origin; existing Better Auth Origin/Fetch Metadata checks remain enabled.
+  Frontend helpers bootstrap immediately before each mutation without
+  persistent token storage or automatic mutation replay.
 - Session cookie flags: `httpOnly`, `Secure`, `SameSite=Lax` (AD-07;
   openapi `Set-Cookie` descriptions).
 - Transport is HTTPS (05 §1); credentials and identity claims are accepted
   only at the API.
 
-## 6. Rate Limiting and Abuse Control (SEC-06) — pending thresholds
+## 6. Rate Limiting and Abuse Control (SEC-06) — auth approved / non-auth pending
 
-- Apply rate limiting to authentication endpoints (credential stuffing),
-  mutating booking/payment endpoints (hold spam, duplicate submissions),
-  and search (load target: 50 concurrent users, NFR-08). openapi already
-  declares `429` `RateLimited` responses; the roadmap Phase 8 task "Add
-  rate limiting and audit logging" is `todo`.
+- Auth rate limits (approved 2026-12-07, [decisions.md](decisions.md)):
+  registration 5 requests/15min/IP, login 10 requests/15min/IP, general
+  auth 100 requests/min/IP, enforced via Better Auth's built-in
+  `IP + path` rate limiter (in-memory, single-instance assumption).
+- Hybrid account policy approved 2026-12-08 replaces the strict global
+  cutoff: normalize email by trim/lowercase; HMAC account and account/client
+  keys in Identity-owned `login_throttles`. A signed random 256-bit
+  HttpOnly client cookie is issued by CSRF bootstrap, valid 30 days
+  (Secure, host-only `__Host-railway.login_client` in production). Client
+  IDs from body/headers/IP are ignored; invalid/duplicate/expired signed
+  cookies require a fresh bootstrap. Cookie churn cannot erase aggregate
+  failure history; it creates a new client subject to aggregate delay.
+- Pair policy: five failed credential attempts within a fixed 15-minute
+  window start a **fixed 15-minute cooldown**. Return safe 429 and bounded
+  Retry-After; rejected attempts cannot extend deadlines. Atomic expiring
+  60-second verification leases prevent parallel overshoot and recover
+  from interrupted requests. Check expiry on access, independent of TTL.
+- Account-wide aggregate uses a separate fixed 15-minute failure window.
+  Delay per admitted request: 0ms below 5 failures, 250ms at 5–9, 500ms
+  at 10–19, 1000ms at 20–39, capped at 2000ms thereafter. No global denial
+  or serialized queue; a fresh legitimate client can still authenticate.
+  Delay is bounded per request, not a promise of aggregate throughput
+  under unlimited parallelism; native IP limits remain complementary.
+- Transactions finalize pair/account failures once per admission. Success
+  resets only the successful pair, preserving aggregate/other-client
+  failures; completion commits before session insertion/cookie issuance.
+  Counter-storage failures return safe 503 before issuing a session.
+  Known and unknown accounts follow identical counter/429 behavior, and
+  invalid credentials retain generic 401. Never modify user status for
+  throttling or create a permanent lockout. See the hybrid decision and
+  `login-throttle.itest.ts` for concurrency, expiry and legitimate access.
+- Non-auth rate limits: mutating booking/payment endpoints (hold spam,
+  duplicate submissions) and search (load target: 50 concurrent users,
+  NFR-08) await thresholds under the Phase 8 task "Add rate limiting
+  and audit logging" (`todo`; openapi declares `429` `RateLimited`).
 - Rate limiting complements, not replaces, idempotency (SEC-08): limits
   bound volume, idempotency keys bound duplicates per DM-13.
-- **No NFR or decision fixes numeric thresholds** — flagging as an open
-  item: thresholds must be chosen at implementation and recorded in
+- **No NFR fixes non-auth numeric thresholds** — thresholds for
+  booking/payment/search endpoints must be chosen and recorded in
   [decisions.md](decisions.md) before they are treated as approved.
 
 ## 7. Secrets and Configuration (SEC-07) — approved
@@ -231,7 +286,7 @@ Severity: critical / high / medium / low — as assessed for this MVP.
 | RISK-04 | Session hijacking, CSRF, or permissive CORS on authenticated mutations | high | SEC-01, SEC-05: Better Auth db-backed session, httpOnly/Secure/SameSite=Lax, anti-CSRF token, origin-deny CORS | Cookie flags asserted; cross-origin mutation rejected; auth negative tests denied (NFR-11) |
 | RISK-05 | Client tampering with fare, booking status, ownerId, or role | high | SEC-04, SEC-08, SEC-03: server-computed fares, server-set transitions, server-set ownerId | Tampered payloads rejected; stored fare equals `fareSnapshot` (INV-05, INV-06) |
 | RISK-06 | Credentials, tokens, or PII leaking via logs, errors, or diffs | high | SEC-07, SEC-10: redaction, safe RFC 9457 errors, record-ID logs | Automated log scan: 0 credentials/PII beyond IDs (NFR-12); secret scan clean (NFR-11) |
-| RISK-07 | Brute force or abuse of auth, search, and reservation endpoints | medium | SEC-06 rate limiting (429 declared) + SEC-08 idempotency; thresholds open (no NFR value, §6) | Burst requests return 429; search p95 ≤ 1.5 s at 50 users (NFR-08); thresholds recorded in decisions |
+| RISK-07 | Brute force or abuse of auth, search, and reservation endpoints | medium | SEC-06 rate limiting (auth limits approved 2026-12-07: 5/15min/IP register, 10/15min/IP login, 100/min/IP general; account-based login protection unsupported natively; non-auth thresholds open §6) + SEC-08 idempotency | Auth burst requests return 429; search p95 ≤ 1.5 s at 50 users (NFR-08); non-auth thresholds recorded in decisions |
 | RISK-08 | Audit trail gaps or tampering hides admin/passenger actions | medium | SEC-11 append-only events with actor and target | 100% of admin actions and cancellations logged; no update path exists (INV-10, NFR-07, S8) |
 | RISK-09 | Data retained beyond policy; secrets or real payment data in the workspace | medium | SEC-07, SEC-10: TTL retention (POL-05/POL-08 approved 2026-12-04), mock-only, no committed secrets | TTL indexes only on `purgeAt`/`expiresAt`, never on `holds.expiresAt` (INV-12); secret scan clean (NFR-11) |
 | RISK-10 | Payment verified after journey departure could still confirm (post-departure gate not yet built) | medium | Flagged known gap in 07 §9; T3 must add the BR-31 departure check (POL-06 approved 2026-12-04) | BC-19 test must reject verification after departure once the gate is implemented |
@@ -254,16 +309,25 @@ present on every row; no code or implementation included.
 
 Conflicts flagged, not resolved:
 
+- **Anti-CSRF token vs provider checks:** resolved 2026-12-08 by the
+  session/pre-auth proof in §5, retaining provider checks. Targeted unit,
+  real-MongoDB and browser evidence is recorded in roadmap.md.
+
 - **Session collection name:** resolved 2026-12-07 — Better Auth's native
   `session` collection is authoritative (user-approved native
   account/session schema); [06-database.md](06-database.md) DM-15 and
   [openapi.yaml](openapi.yaml) now both say `session` (the earlier
   `sessions` / `auth_sessions` split is gone; TTL index verified).
-- **Rate-limit thresholds:** 429 responses exist in openapi, but no NFR or
-  decision specifies limits (§6) — thresholds await a decisions entry.
-  Flagged again 2026-12-07: the library's production-only default rate
-  limiting is in effect meanwhile; explicit thresholds still need
-  approval.
+- **Rate-limit thresholds:** native auth IP limits remain unchanged.
+  The account-control gap is resolved by the approved 2026-12-08 hybrid
+  policy, signed client identities and atomic MongoDB counters (§6).
+  **Non-auth endpoint thresholds** (search, booking/payment mutations)
+  remain open for M8; no auth control is deferred there.
+- **Response-body `token` field:** Better Auth returns `token` in
+  `/auth/sign-up/email` and `/auth/sign-in/email` JSON bodies; removal
+  is unsupported without breaking the provider contract or dropping the
+  session cookie (`autoSignIn: false`). Clients must rely solely on the
+  `httpOnly` cookie and never persist `token`.
 - **Post-departure confirmation gate (POL-06):** POL-06 approved
   2026-12-04; 07 §9 records that T3 checks hold expiry only — verify
   BC-19 enforcement in the next booking-engine review (RISK-10).

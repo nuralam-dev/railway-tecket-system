@@ -38,6 +38,14 @@ are not an approved contract.
 | Ticket view + PDF download | `/dashboard/bookings/[id]/ticket` | Passenger (owner) | FR-14, FR-15, NFR-06, UC-07 |
 | Profile | `/dashboard/profile` | Passenger | Decisions: *Dashboards and PDF tickets* |
 | Admin console (§6) | `/admin/...` | Admin | FR-18–FR-21, UC-09–UC-11 |
+
+M3 frontend auth (2026-12-07): `/sign-in`, `/register`, and protected
+`/dashboard`/`/admin` auth-only shells are implemented. Role navigation,
+sign-out, loading/retry/denial, and safe local return URLs use cookie
+sessions; business screens remain future milestones. OpenAPI takes
+precedence over Stitch UI-02 for required registration name and duplicate
+email status 422. Password recovery is not linked until its flow is
+implemented. Verification evidence is in [roadmap.md](roadmap.md) M3.
 | Error pages (§7) | `404`, `403`, sign-in required | All | NFR-04, openapi error shape |
 
 Still deferred (blockers open): admin inventory UI (FR-19 deferral, see
@@ -46,6 +54,13 @@ copy — §12. Cancellation UI and passenger identity fields (POL-01,
 POL-05) were approved 2026-12-04 and are no longer blocked.
 
 ## 3. Navigation
+
+Homepage extension approved by explicit user request (2026-12-07): a hero,
+synthetic popular routes, benefits, how-it-works, FAQ and footer accompany
+the search form. In-page section navigation stays public for all roles.
+Search validates inputs and explains the pending API integration; it does
+not present invented live results or booking controls. This supersedes
+Stitch UI-01's no-marketing-hero direction. See decisions.md.
 
 - **Header (all roles):** product mark linking to search; auth area —
   Guest: *Sign in* / *Register*; Passenger: *Dashboard* + *Sign out*
@@ -65,6 +80,46 @@ POL-05) were approved 2026-12-04 and are no longer blocked.
   to non-owned resources render 403/404 handling (FR-36, NFR-04, 03 §4).
 
 ## 4. Responsive layout rules
+
+SiteFooter refinement (user-requested 2026-12-08): CMP-30 includes a public
+planner invitation above responsive brand, explore navigation and simulation
+information columns. Keep non-affiliation/no-real-payments notices and image
+credits; include a back-to-main anchor. No invented support contacts, social
+accounts, legal pages or role-specific booking actions. Stack on mobile.
+
+PopularRoutes refinement (user-requested 2026-12-08): CMP-26 uses a
+1/2/3-column card grid at mobile/`sm`/`lg`, destination image/location chips,
+explicit origin/destination labels, example-train metadata and accessible
+planner anchors. Keep six synthetic routes and the non-live disclosure;
+do not invent fares, availability, ratings or schedules. Other sections stay
+unchanged; local Next.js images use responsive sizes and lazy loading.
+
+HomeFaq refinement (user-requested 2026-12-08): CMP-29 uses a stacked mobile
+layout and a desktop introduction/accordion split. Keep all five factual
+answers in native `details`/`summary` disclosures, numbered rounded cards,
+visible keyboard focus and accent open states. A public `#search` link
+returns to the planner; no support-service or live-booking claims are added.
+
+HomeBenefits refinement (user-requested 2026-12-08): CMP-27 presents an
+illustrative train-interior photo on the left and heading, description and
+Easy Booking, Secure Reservations, Seat Selection, Digital Tickets on the
+right. Stack image above copy on mobile; use a two-column feature grid from
+`sm` and a split layout from `lg`. Upcoming features are explicitly labelled;
+imagery does not represent an offered train service. Preserve other sections.
+
+Homepage refinement (2026-12-07): fixed top navigation with an 80px
+reserved content offset, visible anchor/focus clearance, subtle shadow
+and a scrollable mobile navigation panel. Local licensed Bangladesh
+train/destination photographs use Next.js Image with responsive sizes;
+only the hero preloads, while below-fold photographs load lazily.
+
+HowItWorks refinement (user-requested 2026-12-08): CMP-28 uses a full-width
+cinematic local train background, dark navy overlay, centered white heading
+and subtitle, and four static steps: Search Trains, Select Seats, Book Ticket,
+Download Ticket. Keep the upcoming-feature disclosure; these are explanatory
+cards, not booking controls. Stack on mobile, use two columns on tablet and
+four on desktop with decorative dashed connectors. Glass surfaces and subtle
+hover transitions are approved for this section only.
 
 | Rule | Source |
 | --- | --- |

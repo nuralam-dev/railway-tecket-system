@@ -25,8 +25,9 @@ scenario, **ST** = security test scenario, **CT** = concurrency/race/
 idempotency test scenario, **RG** = release gate. Status: **approved**
 (reuse of an accepted target or decision), **approved derivation** (follows
 from an approved requirement), **pending** (gated on an open policy — no
-row remains so gated: POL-01–POL-06 and POL-08 were approved 2026-12-04;
-only rate-limit thresholds and the booking-reference format are still open).
+row remains so gated: POL-01–POL-06 and POL-08 were approved 2026-12-04 and auth
+rate-limit thresholds were approved 2026-12-07; only non-auth
+rate-limit thresholds and the booking-reference format are still open).
 
 ## 1. Test Levels
 
@@ -107,6 +108,7 @@ them; AC-22 → S9, AC-25 → S10 (brief success criteria).
 | IT-02 | Role guard on every protected route in the matrix | Guest/Passenger/Admin each get exactly the allowed set | FR-03; 03 §3 |
 | IT-03 | Ownership checks: second account reads/updates another's booking, ticket, payment | Denied 403/404 in every case | NFR-04, S5, BC-14 |
 | IT-04 | Admin boundary: view-all booking/payment lookups succeed; booking creation and PDF download denied | Allowed set matches FR-20/FR-29; denials per FR-37 | FR-37, INV-11, BC-15 |
+
 | IT-05 | T1 hold: N `seat_inventory` conditional updates + `holds` insert | Conflict on any seat → abort, zero seats reserved | INV-01, INV-02, DM-05 |
 | IT-06 | T2 bind: booking insert + hold `active→bound` | Pending booking exists only with a bound hold; zero-match = no-op | INV-03; 06 §9 |
 | IT-07 | T3 confirm: attempt `null→success` + booking `pending→confirmed` + occupancy `held→booked` commit together | Exactly one confirmation and one accepted charge; replay no-op | INV-04, BR-17 |
@@ -118,6 +120,17 @@ them; AC-22 → S9, AC-25 → S10 (brief success criteria).
 | IT-13 | Availability read path under expired intervals | Advisory only (never reserves); expired `held` ignored or purged | AD-03, DM-05, INV-01 |
 | IT-14 | Audit writes on admin mutations and cancellations | Append-only events with actor and target; no update path | INV-10, BR-27, NFR-07 |
 | IT-15 | Retention TTL indexes | Only `purgeAt`/`expiresAt` documents purge; never `holds.expiresAt` | INV-12, DM-06 |
+
+M3 authorization evidence uses test-only Express routes and in-memory
+owned records (`middleware/authorize.test.ts`, `authorize.itest.ts`), with
+real database-backed cookies in integration tests. It covers Guest 401,
+role 403, authorized access, cross-user 403/hidden 404, explicit Admin
+inspection, Passenger-only boundaries, client identity/role/owner tampering,
+profile escalation rejection, and role changes using an existing session.
+Registration and RBAC fixtures use UUID run identifiers and cleanup only
+exact generated account emails and their dependent sessions/accounts.
+These fixtures validate reusable policies; actual booking, ticket, and
+payment endpoint coverage remains required when those modules are built.
 
 ### 3.3 End-to-End (E2E)
 
@@ -132,7 +145,7 @@ them; AC-22 → S9, AC-25 → S10 (brief success criteria).
 | E2E-07 | Two passenger accounts on dashboards | Each sees only own bookings and tickets | UC-07; S8, NFR-07 |
 | E2E-08 | Admin publishes catalog → search reflects it; manages inventory; finds a booking; views audit | Catalog/inventory flows work; audit shows actor+timestamp | UC-09–UC-11; FR-18–FR-21, S8 |
 | E2E-09 | Passenger cancellation and Admin support cancellation | Recorded with actor and timestamp; duplicate no effect | UC-08, UC-10; **POL-01 approved 2026-12-04** |
-| E2E-10 | Duplicate registration (existing email) and logout | 409 on duplicate; access ends after logout | UC-02, UC-12; FR-22 |
+| E2E-10 | Duplicate registration (existing email) and logout | 422 on duplicate (Better Auth/OpenAPI); access ends after logout | UC-02, UC-12; FR-22 |
 | E2E-11 | Accessibility and viewport passes over the booking flow | Keyboard-only completion; viewports 360×640 and 1366×768 clean | NFR-09, NFR-13, S10 |
 
 ### 3.4 Security (ST)
@@ -141,9 +154,9 @@ them; AC-22 → S9, AC-25 → S10 (brief success criteria).
 | --- | --- | --- | --- |
 | ST-01 | Protected endpoints without a session / with the wrong role | 401 / 403 in 100% of cases | NFR-11; 08 SEC-01, SEC-03 |
 | ST-02 | Tampered client payloads: `ownerId`, `role`, `status`, amount, fare | Rejected or ignored; server values win | 08 T-T1; INV-05, INV-06 |
-| ST-03 | Cross-origin state-changing request; origin allowlist | Missing/invalid anti-CSRF token rejected; non-listed origin refused | AD-07; 08 SEC-05 |
+| ST-03 | Cross-origin state-changing request; origin allowlist; pre-auth and session-bound CSRF proof | Missing/tampered/expired/cross-context/cross-session X-CSRF-Token rejected; old-session replay refused; valid bootstrap/mutations work; non-listed origin refused | AD-07; 08 SEC-05; csrf*.test.ts / csrf.itest.ts / client/tests/auth-security.browser.mjs |
 | ST-04 | Session cookie attributes | `httpOnly`, `Secure`, `SameSite=Lax` present | AD-07; 08 SEC-05 |
-| ST-05 | Burst against auth, mutation, and search endpoints | 429 returned (**thresholds pending**, 08 §6) | 08 SEC-06; openapi `RateLimited` |
+| ST-05 | Burst against auth, mutation, and search endpoints; concurrent/distributed login failures | Preserve 5/15min/IP register, 10/15min/IP login, 100/min/IP general; hybrid pair cooldown after five failures, non-extendable 15 minutes; atomic aggregate counts, capped 2-second delay, expiry and fresh-client legitimate login; non-auth thresholds pending | 08 SEC-06; login-throttle tests; openapi `RateLimited`/`AuthRateLimited` |
 | ST-06 | Repository and diff secret scan | No secrets or real payment data; only placeholders in `.env.example` | NFR-11; security.md |
 | ST-07 | Log and error-body scan | No PII, credentials, tokens, or stack traces beyond record IDs | NFR-12; 08 SEC-07, SEC-10 |
 | ST-08 | Client-supplied payment result/amount | Never confirms; verification stays server-side | AD-09; 08 SEC-08 |
@@ -232,8 +245,11 @@ MVP release = the P0 acceptance set (AC-01–AC-17, AC-19–AC-28) with
 RG-01–RG-08 green. All policies that previously held criteria at RG-08
 (AC-13 under POL-06, the POL-03-dependent timing assertions in IT-11, and
 the P1 cancellation/refund acceptance FR-17/FR-33/FR-35 → AC-18, E2E-09
-under POL-01) were approved 2026-12-04 and are no longer held; only
-rate-limit thresholds (ST-05) and the booking-reference format remain open.
+under POL-01) were approved 2026-12-04 and are no longer held; auth
+rate-limit thresholds were approved 2026-12-07; only non-auth
+rate-limit thresholds (ST-05) and the booking-reference format remain
+open. Separate CSRF proof and the revised hybrid account-throttling
+policy were implemented in M3 (2026-12-08; evidence in roadmap.md).
 
 ## 8. Flagged Gaps (no decisions invented)
 
@@ -243,7 +259,7 @@ BR-04, BR-10, and the API contract. Still open:
 
 | Gap | Blocks | Status |
 | --- | --- | --- |
-| Rate-limit thresholds | Numeric assertions in ST-05 | no NFR — awaits decisions entry (08 §6) |
+| Non-auth rate-limit thresholds | Numeric assertions for mutation/search in ST-05 | non-auth thresholds remain open for M8 |
 | Booking-reference format | PDF/reference assertions in AC-14, E2E-02 | open — openapi marks it [OPEN] |
 | Availability/throughput beyond S9 | Any extra performance scenario | excluded — no approved target (02 §4) |
 | BR-31 post-departure gate not yet built | AC-13, CT-13 departure variant (T3 checks hold expiry only) | build requirement, policy approved — 07 §9, 08 RISK-10 |
