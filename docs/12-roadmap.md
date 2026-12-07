@@ -33,8 +33,8 @@ Division of authority (no instruction is duplicated):
 | --- | --- | --- | --- | --- |
 | M0 | Phase 0 — Workspace | — | done (guardrails, docs) | AGENTS.md, security.md |
 | M1 | Phase 1 — Requirements and architecture | M0 | blockers resolved 2026-12-04 (POL-01–POL-06/POL-08, repository layout, package manager, API contract, test strategy accepted); M1 closes when the remaining Phase 1 task (data-model approval) completes | 01–07, 10, 11 |
-| M2 | Phase 2 — Scaffold | M0; decisions accepted 2026-12-04 (repository layout + package manager, API contract) | — (unblocked 2026-12-04; G-M2 tooling: Vitest per accepted test strategy) | AD-10, AD-11, AD-12 |
-| M3 | Phase 3 — Identity | M2; POL-07 already resolved | — (unblocked: Better Auth decision) | 08 §2–§3, 05 AD-07/AD-08 |
+| M2 | Phase 2 — Scaffold | M0; decisions accepted 2026-12-04 (repository layout + package manager, API contract) | done — G-M2 passed 2026-12-07 (lint/typecheck/tests green both apps; Vitest per accepted test strategy) | AD-10, AD-11, AD-12 |
+| M3 | Phase 3 — Identity | M2; POL-07 already resolved | in progress — foundation laid 2026-12-07 (Better Auth + Mongo adapter + mounting); gate G-M3 open | 08 §2–§3, 05 AD-07/AD-08 |
 | M4 | Phase 4 — Search and schedules + synthetic seed | M2 (guest-facing; M3 for the signed-in shell) | test strategy accepted 2026-12-04 (NFR-10 evidence via Vitest) | 06 §4, 09 §6, NFR-10 |
 | M5 | Phase 5 — Seat inventory | M3 (owner of holds), M4 (schedules) | — (POL-03 approved 2026-12-04) | 06 §5, 07, AD-11 |
 | M6 | Phase 6 — Bookings and fares | M5 | PDF library choice (criteria approved 2026-12-04; POL-02/04/05 approved) | 04 §2, 06 §6, 10 §5 |

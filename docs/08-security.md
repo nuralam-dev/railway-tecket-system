@@ -24,7 +24,9 @@ not fixed by any decision, and real payment security (mock-only MVP).
 ID scheme: **SEC** = security control, **RISK** = register entry. Status:
 **approved** (recorded `accepted` in [decisions.md](decisions.md)),
 **approved derivation** (follows from an approved requirement or decision),
-**proposed / pending** (recommended default, not approved).
+**proposed / pending** (recommended default, not approved — no row remains
+so gated: POL-05/POL-08 retention and POL-01 tiers were approved
+2026-12-04; only rate-limit thresholds are still open).
 
 ## 1. Threat Model
 
@@ -66,8 +68,8 @@ post-departure gate gap is carried as RISK-10.
 
 | ID | Control | Trace |
 | --- | --- | --- |
-| SEC-01 | Better Auth with database-backed sessions: the browser holds an httpOnly session cookie (`Secure`, `SameSite=Lax`); the server resolves the stored session document and the user's role on every protected request; sessions expire via a TTL on `expiresAt`. Guests are unauthenticated — no `users` document and no session until registration | POL-07 accepted 2026-12-04; AD-07; DM-14, DM-15; FR-02, FR-22; BR-25; openapi `sessionCookie` |
-| SEC-02 | Passwords stored only as hashes via the memory-hard KDF delegated to Better Auth (argon2id-class, AD-07); registration/login/logout/reset flows follow the library; password length per contract (8–128) | AD-07; DM-14; decisions: *Auth: Better Auth*; openapi `/auth/*` |
+| SEC-01 | Better Auth with database-backed sessions: the browser holds an httpOnly session cookie (`better-auth.session_token`; `Secure`, `SameSite=Lax`); the server resolves the stored `session` document and the user's role on every protected request; sessions expire via a TTL on `expiresAt`. Guests are unauthenticated — no `user` document and no session until registration | POL-07 accepted 2026-12-04; AD-07; DM-14, DM-15; FR-02, FR-22; BR-25; openapi `sessionCookie` |
+| SEC-02 | Passwords stored only as hashes in `account.password` (provider `credential`) via the memory-hard KDF delegated to Better Auth (argon2id-class, AD-07); registration/login/logout/reset flows follow the library; password length per contract (8–128) | AD-07; DM-14; decisions: *Auth: Better Auth*; openapi `/auth/*` |
 
 Identity is verified server-side for every protected request; no
 client-supplied identity claim is trusted (AD-07 trust boundary).
@@ -167,8 +169,8 @@ denied — NFR-04, NFR-11, S5, BC-14, BC-15.
 - No webhooks and no provider credentials in the MVP; webhook signature
   verification becomes mandatory only if a real provider is separately
   approved (AD-09; payment-provider decision superseded).
-- Refund is recorded only against a `success` attempt; tiers remain gated
-  by POL-01 (BR-22, BR-32, INV-08).
+- Refund is recorded only against a `success` attempt; tiers follow
+  POL-01 (approved 2026-12-04; BR-22, BR-32, INV-08).
 
 ## 9. Concurrency and Atomicity (SEC-09) — approved derivation
 
@@ -243,21 +245,25 @@ NFR-12 log scan, unauthorized-access suite) is recorded in
 [roadmap.md](roadmap.md) under Verification.
 
 Self-check (2026-12-04, once): every control traces to an approved or
-explicitly pending source; no numeric rate limit, retention value, or
-policy was invented as approved; mock-payment wording matches AD-09 (no
+explicitly open source; no numeric rate limit was invented as approved
+(thresholds remain open) and retention values come from the approved
+POL-05/POL-08 decisions; mock-payment wording matches AD-09 (no
 provider/webhook controls claimed for the MVP); risk register covers all
 eleven requested areas; register severities and verification criteria are
 present on every row; no code or implementation included.
 
 Conflicts flagged, not resolved:
 
-- **Session collection name:** [06-database.md](06-database.md) §2 defines
-  `sessions`; [openapi.yaml](openapi.yaml) (description and `UserSession`
-  schema) says `auth_sessions`. The API contract is now canonical
-  (2026-12-04); one explicit pick is still owed in the next contract
-  sync — flagged, not chosen here.
+- **Session collection name:** resolved 2026-12-07 — Better Auth's native
+  `session` collection is authoritative (user-approved native
+  account/session schema); [06-database.md](06-database.md) DM-15 and
+  [openapi.yaml](openapi.yaml) now both say `session` (the earlier
+  `sessions` / `auth_sessions` split is gone; TTL index verified).
 - **Rate-limit thresholds:** 429 responses exist in openapi, but no NFR or
   decision specifies limits (§6) — thresholds await a decisions entry.
+  Flagged again 2026-12-07: the library's production-only default rate
+  limiting is in effect meanwhile; explicit thresholds still need
+  approval.
 - **Post-departure confirmation gate (POL-06):** POL-06 approved
   2026-12-04; 07 §9 records that T3 checks hold expiry only — verify
   BC-19 enforcement in the next booking-engine review (RISK-10).

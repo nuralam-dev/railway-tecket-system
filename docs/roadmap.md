@@ -65,7 +65,9 @@ POL-01–POL-06/POL-08 approved in [decisions.md](decisions.md)
   data model in [decisions.md](decisions.md).
   - Draft prepared: [05-architecture.md](05-architecture.md) (AD-01–AD-12,
     context/component/sequence diagrams, trade-offs, recommended defaults);
-    approval still pending.
+    architecture baseline approved 2026-12-04 (modular monolith,
+    transaction-capable MongoDB); AD-02 module alignment and the data-model
+    approval remain.
   - Data model drafted: [06-database.md](06-database.md) (DM-01–DM-16,
     ERD, example documents, index/unique-constraint table, transaction
     boundaries T1–T6, integrity invariants INV-01–INV-12, embedding
@@ -78,10 +80,50 @@ POL-01–POL-06/POL-08 approved in [decisions.md](decisions.md)
 
 ## Phase 2 — Scaffold (M2)
 
-**Status:** in progress — client scaffolded and verified 2026-12-04;
-remaining: server scaffold, lint/test config for both apps, MongoDB
-setup, verified-command docs; gate G-M2
-([12-roadmap.md](12-roadmap.md) §1–§2). No scaffolding beyond client/.
+**Status:** closed 2026-12-07 — gate G-M2 passed; evidence below and in
+[12-roadmap.md](12-roadmap.md) §2. Business module placeholders remain empty.
+
+- [x] Backend foundation (2026-12-04, user-authorized AI implementation):
+  implement Express startup, validated environment, MongoDB lifecycle,
+  strict-origin CORS, Helmet, bounded JSON parsing, safe Problem errors,
+  404 handling, and bounded graceful shutdown. Preserve AD-02 modules;
+  no auth/business features. Add the health contract before code: no
+  health endpoint was previously specified. Use `/api/v1/health` for
+  liveness only; MongoDB configuration may be absent outside production,
+  and database connectivity must then be reported as unverified.
+  Dependencies authorized: mongodb, cors, dotenv, helmet, zod, existing tsx,
+  and required types. Verification evidence follows after execution.
+  - Evidence (2026-12-04): strict `npm run typecheck` and `npm run build`
+    exit 0; repeated on Node 24.14.1 using the explicit Node 24 PATH.
+    Existing scripts and AD-02 module structure preserved; added only the
+    foundation source and `middleware/not-found.ts`. `.env.example` updated;
+    existing `.gitignore` already covers dependencies, dist, logs, and local
+    env files while permitting the example. Earlier manual-only constraints
+    are superseded by the current user request and accepted foundation entry;
+    historical placeholder-only verification above/below remains historical.
+  - HTTP/process verification: temporary Node harness
+    `/tmp/railway-foundation-check.mjs` passed 40 assertions on Node 24.14.1:
+    compiled startup and actual `npm start`; health 200 with exactly
+    `{status: "ok"}`; Helmet/no Express header; no-store liveness; exact-origin
+    credential-compatible CORS, denied-origin 403, allowed preflight;
+    safe Problem 404/500; malformed JSON 400, oversized body 413,
+    unsupported charset 415; invalid environment rejection without value
+    leaks; production URI/HTTPS requirements; configured unreachable MongoDB
+    refuses to listen; SIGINT/SIGTERM clean exit. Test processes stopped.
+  - Dependencies: mongodb 7.10.0, cors 2.8.6, dotenv 18.0.10, helmet 8.3.0,
+    zod 4.6.7, @types/cors 2.8.19; retained Express/TypeScript/tsx and types.
+    Install audits reported 0 vulnerabilities. The elevated install shell
+    selected Node 22.14.0 and emitted the existing Node-24 engine warning;
+    final runtime verification used Node 24.14.1 as required by package.json.
+  - MongoDB URI presence check from `server/` returned false without printing
+    configuration values. Successful database connectivity and replica-set
+    operation remain **unverified**; the MongoDB setup task is still open.
+    Liveness does not claim database readiness. Database logic connects,
+    pings, verifies replica-set topology, and closes on failure/shutdown.
+  - Backend lint and Vitest are not configured yet; no lint/full-suite claim
+    is made. M2 stays in progress. No authentication or business logic,
+    client changes, subagents, or permission-config edits. `git diff --check`
+    clean; README/AGENTS and the health OpenAPI contract updated.
 
 - [x] Scaffold the Next.js client with TypeScript and Tailwind.
   - Evidence: `client/` via create-next-app — Next 16.5, React 19.3,
@@ -100,16 +142,174 @@ setup, verified-command docs; gate G-M2
 
 - [ ] Scaffold the Next.js client with TypeScript and Tailwind.
 - [ ] Add ShadCN UI using the project's chosen configuration.
-- [ ] Scaffold the Express server with TypeScript.
+- [x] Scaffold the Express server with TypeScript.
+  - Backend tooling subtask (2026-12-04): user authorized npm initialization,
+    Express, and development dependencies TypeScript, tsx, @types/node,
+    @types/express. Configure strict NodeNext TypeScript (`src` → `dist`),
+    explicit ESM package mode, and dev/build/start/typecheck scripts.
+    Preserve the existing empty source files and AD-02 module folders.
+    Add server-local ignore rules and a secret-free environment example;
+    no routes, middleware, authentication, database connection, or business
+    logic. Record verification below before completing this scaffold task;
+    lint/test tooling and the full G-M2 gate remain separate tasks.
+    Verification: Node 24.14.1 / npm 11.11.0; `npm ls --depth=0`
+    lists Express 5.3.0, TypeScript 7.0.2, tsx 4.23.15,
+    @types/node 24.19.4 (matched to Node 24), @types/express 5.0.6.
+    Both install audits reported 0 vulnerabilities. `npm run typecheck`,
+    `npm run build`, and `npm start` exit 0; start serves nothing because
+    the entry is empty. `npm run dev` starts and watches successfully
+    outside the sandbox (tsx IPC was denied inside); stopped after check.
+    Confirmed all 16 source placeholders remain zero bytes, dependency
+    lists match the lockfile, generated files/dependencies/local env files
+    are ignored, and `.env.example` is not ignored. `git diff --check`
+    clean. README.md and AGENTS.md now describe actual backend commands.
+    No server lint/test runner is configured; no application logic or
+    client/permission configuration changes were made.
+  - Structure-only subtask (2026-12-04): requested by the user; create
+    `server/src/` with empty TypeScript placeholders only. Inspection found
+    no existing `server/` directory. Use `config/`, `modules/`,
+    `middleware/`, `utils/`, and `types/`; module folders are `identity`,
+    `catalog`, `inventory`, `booking`, `payment`, and cross-cutting `audit`
+    (05 AD-02). Each module starts with an empty `index.ts` reserved for its
+    public interface (AD-03); add internal files manually as needed.
+    Booking remains the lifecycle orchestrator; PDF belongs to Booking,
+    search uses Catalog/Inventory, and Admin is a role, not another module.
+    No application logic, packages, tooling configuration, or client changes.
+    The full server scaffold and G-M2 remain incomplete.
+    Documentation conflict flagged: README.md and AGENTS.md describe no
+    scaffold, while this phase records the existing client scaffold and M2
+    in progress; broad status reconciliation is outside this task.
+    Structure-only subtask verified complete: 16 zero-byte `.ts` files,
+    exact AD-02 module set, and hashes of all pre-existing files unchanged
+    since task recording (including client files and security guardrails).
+    `git diff --check` clean. No tests, lint, or type checks run: there is
+    no server manifest, tooling configuration, or application logic yet.
 - [ ] Configure lint, formatting, type checks, and tests for both apps.
-- [ ] Connect to MongoDB and document local setup.
-- [ ] Document verified commands in `README.md` and `AGENTS.md`.
+  - Status (2026-12-07): lint, type checks, and tests are configured and
+    green for both apps — server: ESLint 10 flat config (types-eslint
+    via the TS6 side-by-side alias), `tsc --noEmit -p tsconfig.test.json`,
+    Vitest + Supertest; client: ESLint 10, `npx tsc --noEmit`, `next
+    build`. Formatting tooling is not chosen: no approval on record, so
+    the task stays open (flagged, not invented).
+- [x] Document verified commands in `README.md` and `AGENTS.md`.
+  - Evidence (2026-12-07): README lists server commands (`npm ci`, `dev`,
+    `typecheck`, `lint`, `test`, `build`, `start`), client commands
+    (`ci`, `dev`, `lint`, `tsc --noEmit`, `build`), env-file setup, and
+    the port-4000 health URL; AGENTS backend command line includes
+    `npm run lint`/`npm test` and port 4000. Stale "tooling pending"
+    and "connectivity unverified" claims replaced with verified status.
+- [x] Connect to MongoDB and document local setup.
+  - Evidence (2026-12-07): MongoDB Atlas M0 chosen as the development
+    database ([decisions.md](decisions.md) 2026-12-07); `server/.env`
+    (git-ignored) holds `MONGODB_URI`/`MONGODB_DB_NAME` — values never
+    printed. Non-destructive check via native driver: connect, ping,
+    replica-set topology (`hello.setName`), transaction commit with
+    read-back, and rollback (aborted insert leaves no document); temp
+    collection dropped afterwards. Startup: `npm run build` + `npm start`
+    verified "MongoDB replica-set connection verified", listening on port
+    4000, `GET /api/v1/health` → 200 `{"status":"ok"}`, clean SIGTERM
+    shutdown. `npm run typecheck` exit 0. Homebrew local install attempt
+    cancelled (network stalls); nothing installed or uninstalled.
+- [x] Connect the client to the API foundation (env + fetch client).
+  - Evidence (2026-12-07): inspected client config and OpenAPI contract
+    (`servers`, `Problem`, `/health`). Added `client/.env.example` with
+    `NEXT_PUBLIC_API_URL=http://localhost:4000/api/v1` plus a
+    `!.env.example` gitignore negation (template trackable; `.env.local`
+    stays ignored); created
+    `client/lib/api-client.ts` — reusable `apiFetch` (sends session
+    cookies, JSON `Content-Type` only with a body, maps `Problem` bodies
+    to `ApiError`, reports a missing env var by name only) plus
+    `getHealth`. Browser verification (Chromium, origin
+    `http://localhost:3000`): health fetch → 200 `{"status":"ok"}` with
+    `access-control-allow-origin: http://localhost:3000`,
+    `allow-credentials: true`, `vary: Origin`; preflight OPTIONS → 204;
+    foreign Origin → 403; page console 0 errors; existing UI unchanged.
+    Client gates: `npm run lint` exit 0, `npx tsc --noEmit` exit 0,
+    `npm run build` exit 0. Servers stopped after verification.
+    Manual input: `client/.env.local` must be copied from `.env.example`
+    — `*.env.*` edits are permission-denied (guardrail); it stays
+    git-ignored by `.env*`. Port conflict resolved 2026-12-07: OpenAPI,
+    README, AGENTS, and the `env.ts` default now use 4000 (decisions.md).
+- [x] Close M2 — gate G-M2 passed (2026-12-07).
+  - Server gates: `npm ci` clean (0 vulnerabilities; official TS
+    side-by-side aliases, decisions.md), `npm run lint` exit 0,
+    `npm run typecheck` exit 0 (src + tests via `tsconfig.test.json`),
+    `npm run build` exit 0 (tests excluded from `dist/`), `npm test`
+    7/7 (health `{"status":"ok"}` + no-store/no `X-Powered-By`;
+    Problem 404/400 invalid JSON/413 cap; CORS allow + credentials,
+    preflight 204, foreign origin 403). Client gates: `npm run lint`,
+    `npx tsc --noEmit`, `npm run build` all exit 0.
+  - MongoDB evidence reused: Atlas M0 2026-12-07 (connect, ping,
+    replica set, commit, rollback) — entry above; no re-run needed.
+  - RG-01/AC-27 checks: 0 lint/type errors, 0 cross-module internal
+    imports (grep), health discloses no configuration, `.env` and
+    `.env.local` git-ignored while `.env.example`s are trackable, no
+    secrets in the diff, `git diff --check` clean. Commands documented
+    in README/AGENTS. Open: formatter choice (no approval — flagged).
 
 ## Phase 3 — Identity (M3)
 
-**Status:** blocked — waits on M2; gate G-M3
-([12-roadmap.md](12-roadmap.md) §1–§2; POL-07 resolved).
+**Status:** in progress — M2 closed 2026-12-07, so M3 is unblocked; gate
+G-M3 ([12-roadmap.md](12-roadmap.md) §1–§2; POL-07 resolved).
 
+- [x] Auth foundation — Better Auth, MongoDB adapter, route mounting (2026-12-07).
+  - Evidence: `better-auth@1.7.29` installed (0 vulnerabilities; mongodb
+    peer `^6 || ^7` satisfied). `modules/identity/auth.ts` (AD-07, POL-07):
+    email/password enabled with contract bounds 8–128, database-backed
+    sessions via the native-driver adapter (`mongodbAdapter(getDatabase())`),
+    httpOnly + SameSite=Lax defaults with `Secure` cookies in production,
+    `trustedOrigins` limited to `CLIENT_ORIGIN` (deny-by-default, mirrors
+    CORS). Role escalation blocked three ways: `role`/`status` are
+    `input: false` additional fields, a create hook forces
+    `passenger`/`active`, and an update hook strips `role`/`status` from
+    every payload. Environment: `BETTER_AUTH_SECRET` (blank → ephemeral dev
+    secret; production requires ≥32 chars) and `BETTER_AUTH_URL` (single
+    origin; HTTPS in production) validated in `env.ts`; `.env.example`
+    documents both. Mounted at `/api/v1/auth` before body parsing via the
+    identity module's public interface (AD-03 preserved). DM-15 TTL index
+    on `session.expiresAt` ensured at startup (warn-only on failure).
+  - Verification: `npm run typecheck`/`lint`/`build` exit 0, `npm test`
+    7/7 (existing suite unchanged); startup smoke against Atlas: health
+    200, `POST /api/v1/auth/sign-in/email` → 400 (route mounted, library
+    validation), unknown route still 404, clean SIGTERM. No secrets logged.
+  - Flags: **manual input** — `BETTER_AUTH_SECRET` now present in
+    `server/.env` (set manually; value never read or printed).
+    **Resolved 2026-12-07 (schema/contract sync, below):** collection
+    naming, DM-14 password storage, auth leaf paths and response shapes.
+    **Open, flagged for approval:** rate-limit thresholds (library
+    production-only defaults kept meanwhile).
+- [x] Auth environment, native schema, and contract sync (2026-12-07).
+  - Verified: basePath `/api/v1/auth` + `baseURL` port 4000 serve the
+    provider routes; `trustedOrigins` = `CLIENT_ORIGIN` only (foreign
+    Origin → 403, missing Origin on POST → 403); session cookie flags
+    `HttpOnly SameSite=Lax Path=/` + expiry (`Secure` only in production,
+    where HTTPS is enforced); TTL index `session.expiresAt_1`
+    (`expireAfterSeconds: 0`) verified against Atlas and the stray
+    `sessions` collection dropped; production env validation rejects a
+    blank `BETTER_AUTH_SECRET` alongside HTTPS/URI checks (field names
+    only, no values).
+  - Native schema approved and synced: `user`, `session`, `account`
+    (credential password hash), `verification` — DM-14/DM-15, §2
+    collections/ER/indexes/retention, SEC-01/SEC-02, and openapi
+    (`session` not `auth_sessions`; cookie `better-auth.session_token`)
+    updated; 08 §conflicts session-name item resolved, rate-limit item
+    re-flagged.
+  - Contract synced to observed behavior: `/auth/sign-up/email` (200 +
+    `AuthResult`, `name` required, 400/403/422), `/auth/sign-in/email`
+    (200, 400/401/403), `/auth/sign-out` (200 `{success}`),
+    `/auth/get-session` (200 `UserSession | null`); `UserSession` =
+    `user` + `session` (incl. `expiresAt`); duplicate key `/bookings`
+    path merged (pre-existing invalid YAML). `js-yaml` parses clean.
+  - Smoke (live Atlas, cleaned up after): register → 200, escalation
+    attempt (`role: admin`, `status: disabled`) → stored `passenger`/
+    `active`, session read-back 200, sign-out 200 + cookie cleared,
+    wrong password/unknown user → 401, weak password → 400, duplicate →
+    422, health 200. Gates re-run: server typecheck/lint/build 0, tests
+    7/7. No secrets logged or committed; `git diff --check` clean.
+  - **Flagged for approval:** rate-limit thresholds (open decision; no
+    NFR value on record). Note: sign-up/sign-in responses include the
+    session `token` in the body (library default) — browser clients must
+    use the httpOnly cookie only.
 - [ ] Implement registration, login, and session handling.
 - [ ] Add server-side authorization, role checks (Guest/Passenger/Admin), and
   ownership checks.
@@ -168,6 +368,25 @@ setup, verified-command docs; gate G-M2
 
 ## Verification
 
+- 2026-12-04: Blanket approval sweep ("all approve", POL-01–POL-06/POL-08
+  plus repository layout, API contract, test strategy, PDF criteria):
+  decisions.md gained the four accepted entries and a rewritten Open list
+  (rate-limit thresholds, product name/brand, concrete PDF library, plus
+  two newly flagged items — booking-reference format and `sessions` vs
+  `auth_sessions` naming). Status markers flipped across 01–12,
+  stitch-prompt.md, security.md, README.md, AGENTS.md, architecture.md
+  (Approval Status + Open Decisions), and docs/README.md Approval Gate:
+  "pending/gated/blocked on POL-*" → approved 2026-12-04 with values
+ pointing at 04 §9 / decisions.md; 04 §9 retitled to Approved Defaults;
+  07 §9 and 09 §8 converted to remaining-open-only tables; 09 RG-08
+  marked satisfied; 12-roadmap M4–M8 "Blocked until" columns updated
+  (only PDF library, rate-limit thresholds, FR-19 deferral remain).
+  Verified: repo-wide grep shows no leftover "pending POL / gated by POL /
+  blocked by POL / pending approval" markers outside deliberate open items
+  (rate-limit thresholds, booking-reference format, product name, PDF
+  library, FR-19, dark theme, data-model approval); `git diff --check`
+  clean; docs-only scope (no scaffolding, no code); permission configs
+  untouched.
 - 2026-12-04: Stage 17 approvals recorded and both blockers verified
   once — decisions.md entry extended with the approved specifics
   (REST/JSON under `/api/v1`; `openapi.yaml` adopted as canonical;

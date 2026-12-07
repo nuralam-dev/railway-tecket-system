@@ -68,8 +68,9 @@ replica-set MongoDB). Still open:
 - Rate-limit thresholds — no NFR value exists (08-security.md §6).
 - Booking-reference format — openapi marks it [OPEN].
 - Product name and brand assets; concrete PDF library selection.
-- `sessions` vs `auth_sessions` collection naming (06 §1 vs Better Auth
-  default) — flagged at scaffold time.
+
+Resolved 2026-12-07: collection naming — Better Auth native
+`user`/`session`/`account`/`verification` (decisions.md).
 
 ## Change Process
 

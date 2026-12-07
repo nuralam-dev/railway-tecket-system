@@ -3,11 +3,14 @@
 Web application for searching train schedules, reserving seats, and booking
 tickets.
 
-**Status:** workspace initialized. The application is not scaffolded yet; there
-are no install, build, test, or run commands until manifests are committed.
-Product scope is approved in [docs/01-brief.md](docs/01-brief.md); architecture
-and auth-mechanism decisions remain pending approval, and payments are
-mock-only for the MVP; see [docs/decisions.md](docs/decisions.md).
+**Status:** M2 scaffolding is in progress. The client scaffold is recorded in
+the roadmap; `server/` contains the Express backend foundation. Public liveness
+is available at `GET /api/v1/health`; business modules remain placeholders.
+Product scope, architecture baseline, auth mechanism, repository layout, API
+contract, test strategy, and all open policies are approved in
+[docs/decisions.md](docs/decisions.md) (2026-12-04); payments are mock-only
+for the MVP; remaining open: rate-limit thresholds, product name/brand, PDF
+library choice.
 
 ## Stack
 
@@ -39,6 +42,45 @@ Start with [docs/README.md](docs/README.md).
 
 ## Getting Started
 
-Prerequisites and commands will be documented here once the client and server
-scaffolds exist. Do not assume a package manager, workspace layout, or script
-names before then.
+Backend prerequisites: Node.js 24 LTS and npm. From `server/`:
+
+- `npm ci` — install the dependencies recorded in `package-lock.json`.
+- `npm run dev` — run `src/server.ts` with tsx and watch for changes.
+- `npm run typecheck` — check TypeScript (sources and tests) without generating files.
+- `npm run lint` — run ESLint over the server sources and configuration.
+- `npm test` — run the Vitest smoke suite (health, errors, CORS).
+- `npm run build` — compile `src/` into `dist/` (test files excluded).
+- `npm start` — run `dist/server.js` after building.
+
+Copy `server/.env.example` to `server/.env` and adjust local settings. dotenv
+loads `.env` when commands run from `server/`; existing process environment
+variables take precedence. Never commit real connection strings or secrets.
+The default API port is 4000 and the allowed client origin is
+`http://localhost:3000`. `GET http://localhost:4000/api/v1/health` returns
+`{"status":"ok"}` for process liveness; it does not assert database readiness.
+
+For foundation-only development, `MONGODB_URI` may be blank; startup explicitly
+reports database connectivity as unverified. To enable MongoDB, supply a URI
+for an existing replica set (example URI in `.env.example`) and its database
+name. The API connects, pings, and verifies replica-set topology before
+listening; a configured but unavailable/standalone database aborts startup.
+Replica-set provisioning and database connectivity were verified on
+2026-12-07 against a MongoDB Atlas M0 development cluster (commit and
+rollback exercised with temporary data; see `docs/roadmap.md`). Production
+requires a MongoDB URI and an HTTPS client origin;
+terminate HTTPS at the hosting reverse proxy. No auth or mutation endpoints
+exist yet. SIGINT/SIGTERM drain HTTP and close MongoDB within 10 seconds.
+
+Client commands from `client/` (Node.js 24 LTS and npm):
+
+- `npm ci` — install the dependencies recorded in `package-lock.json`.
+- `npm run dev` — start the Next.js dev server on `http://localhost:3000`.
+- `npm run lint` — run ESLint.
+- `npx tsc --noEmit` — type check without generating files.
+- `npm run build` — production build (inlines `NEXT_PUBLIC_API_URL`).
+
+Copy `client/.env.example` to `client/.env.local`; `.env.local` stays
+git-ignored and must never hold real credentials.
+
+AI implementation is authorized for this foundation. Lint, type-check, and
+test tooling is configured for both apps; security guardrails still apply.

@@ -18,11 +18,39 @@ POL-01–POL-08.
 
 ## Accepted
 
+### 2026-12-04 — Backend foundation implementation authorized
+
+- Status: accepted
+- Context: the user authorized AI implementation, superseding earlier placeholder-only/manual-coding requests for this foundation.
+- Decision: implement the M2 backend foundation with the requested dependencies, preserving AD-02/AD-03 and all security guardrails. No standing manual-only rule was found in AGENTS.md; historical placeholder-task evidence remains historical. Document `GET /api/v1/health` as public liveness (`200 {"status":"ok"}`), not database readiness; no prior health path was specified. Use local port 3001 as already shown in OpenAPI. MongoDB URI is optional outside production for foundation-only development; production requires it. A configured database must connect, ping, and identify as a replica set before HTTP starts; failures abort startup. No business routes exist in disconnected development.
+- Consequences: MongoDB connectivity remains unverified when configuration is absent. Never log connection strings or raw errors. Graceful shutdown drains HTTP then closes MongoDB, with a 10-second deadline. JSON bodies are capped at 100 KiB (framework default made explicit); this is not a rate-limit policy. Auth, CSRF-protected mutations, and business features remain future tasks.
+
+### 2026-12-07 — Better Auth native account/session schema
+
+- Status: accepted (user-approved 2026-12-07)
+- Context: DM-14/DM-15 and openapi described `users`/`sessions`/`auth_sessions` with a `passwordHash` field, while Better Auth's native schema uses `user`, `session`, `account`, `verification` with the password hash in `account.password`. Collection naming was an open conflict (08 §conflicts).
+- Decision: use Better Auth's configured native account/session schema unchanged; sync 06-database.md (DM-14/DM-15, §2 collections, ER, indexes, retention), 08-security.md (SEC-01/SEC-02, conflicts), AGENTS.md, and openapi (routes `/auth/sign-up/email`, `/auth/sign-in/email`, `/auth/sign-out`, `/auth/get-session`; cookie `better-auth.session_token`; `UserSession` = user + session) to the implementation.
+- Consequences: TTL index targets `session.expiresAt` (verified `expireAfterSeconds: 0`); registration always writes `passenger`/`active` (server-set, not client-input); contract consumers must call the library paths and expect 200/401/422 status semantics; rate-limit thresholds remain open.
+
+### 2026-12-07 — M2 tooling and development port 4000
+
+- Status: accepted
+- Context: G-M2 needs lint, typecheck, and a test runner green; OpenAPI/README/AGENTS listed port 3001 while the running `.env` uses 4000 (user-directed); no server linter or runner existed. typescript-eslint (8.74.0, even canary) has no TypeScript 7.0 support — TS 7.0 ships no programmatic API until 7.1.
+- Decision: align the documented development port to 4000 (superseding the 3001 default in the 2026-12-04 foundation entry) across `openapi.yaml`, README, AGENTS, and the `env.ts` default. Server tooling: ESLint 10 + typescript-eslint recommended (flat config), Vitest (approved test strategy 2026-12-04), Supertest for HTTP smoke tests — user-directed 2026-12-07. TypeScript runs side-by-side per the official TS 7.0 transition pattern: `typescript` → `npm:@typescript/typescript6` (API for typescript-eslint) and `@typescript/native` → `npm:typescript@7.0.2` (the `tsc` used by build/typecheck); no `--legacy-peer-deps` needed.
+- Consequences: `npm run lint`, `npm test`, `npm run typecheck` gate M2; `npm ci` verified clean. Smoke tests cover health, Problem errors, and CORS without a database; MongoDB evidence stays per the Atlas entry above. Revisit when typescript-eslint supports TS ≥ 7.1.
+
+### 2026-12-07 — Development database: MongoDB Atlas M0
+
+- Status: accepted
+- Context: a local Homebrew MongoDB install stalled on GitHub connectivity and was cancelled; development needs a transaction-capable replica set.
+- Decision: use a MongoDB Atlas M0 cluster as the development database for `server/`. Connection settings (`MONGODB_URI`, `MONGODB_DB_NAME`) live only in git-ignored `server/.env`; secrets are never logged or committed. A local `mongod` remains an optional substitute for offline work.
+- Consequences: connect, ping, replica-set topology, and transaction commit/rollback verified against Atlas on 2026-12-07; startup and `GET /api/v1/health` verified on port 4000. Each developer provisions their own `.env`; CI/local testing still per 09-quality.md.
+
 ### 2026-12-02 — Modular monolith
 
 - Status: accepted
 - Context: the project needs clear module boundaries without distributed-system overhead.
-- Decision: use a modular monolith as the stack baseline; detailed module boundaries remain pending approval.
+- Decision: use a modular monolith as the stack baseline; detailed module boundaries were approved with the architecture baseline on 2026-12-04.
 - Consequences: enforce boundaries once approved; extract services only if scaling requires it.
 
 ### 2026-12-02 — Documentation-first workflow
@@ -72,7 +100,7 @@ POL-01–POL-08.
 - Status: accepted
 - Context: U-01 asked whether a separate support role exists; approved roles are Guest/Passenger/Admin.
 - Decision: Admin performs support duties (find a booking, explain state, apply approved cancellation); no support role.
-- Consequences: support requirements sit under Admin (FR-20, FR-33); cancellation still blocked by POL-01.
+- Consequences: support requirements sit under Admin (FR-20, FR-33); cancellation was unblocked when POL-01 was approved 2026-12-04.
 
 ### 2026-12-03 — Unified search, one journey per booking
 
@@ -121,7 +149,7 @@ POL-01–POL-08.
 - Status: accepted
 - Context: review found passenger cancellation without attribution or duplicate-submit handling.
 - Decision: record passenger cancellations with actor and timestamp; duplicate cancellation requests produce no additional effect (FR-35).
-- Consequences: UC-08 traces FR-35; behavior and refund tiers remain gated by POL-01.
+- Consequences: UC-08 traces FR-35; behavior and refund tiers follow POL-01 (approved 2026-12-04).
 
 ### 2026-12-03 — Single booking owner
 
@@ -193,7 +221,7 @@ POL-01–POL-08.
 - Decision: approve the recommended defaults as written — POL-01 refund tiers 100% (≥24 h) / 50% (≥3 h) / 0% (<3 h) off the pricing snapshot, cancellation denied after departure (BR-22, BR-23); POL-02 flat per-class fare, no concessions or child/group pricing (BR-08); POL-03 10-minute seat hold (BR-15); POL-04 at most 6 passengers and one active booking per passenger per train-date (BR-05); POL-05 name, age, phone, retained 1 year after the journey (BR-26); POL-06 no cancellation after departure, journey completes, no no-show penalty (BR-16, BR-23, BR-31); POL-08 1-year audit retention, single-tier Admin with no second approver (BR-28). The unnumbered defaults are approved with them: sales window (BR-04), pricing snapshot semantics (BR-07), automatic allocation order (BR-10).
 - Consequences: flagged-assumption notes become approved values; cancellation and admin cancellation (FR-17, FR-33, FR-35) and their UI are no longer gated; pending markers across the docs set flip to approved.
 
-## Pending Approval
+## Superseded
 
 ### 2026-12-02 — Payment provider (superseded)
 

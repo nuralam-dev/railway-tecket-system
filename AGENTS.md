@@ -9,10 +9,11 @@
 
 ## Current State
 - Workspace initialized: Git, docs, README, and OpenCode permissions exist.
-- Application code and dependency manifests are not scaffolded yet.
+- Client scaffolding is recorded in docs/roadmap.md. Backend foundation implementation is authorized; module features remain pending.
 - Approved: product scope, architecture baseline, auth mechanism, mock payments, retry-within-hold.
-- Open in `docs/decisions.md`: rate-limit thresholds, product name/brand assets, concrete PDF library selection. Accepted 2026-12-04: repository layout (`client/`, `server/`, separate npm packages, no monorepo tooling), `/api/v1` REST contract (`docs/openapi.yaml` canonical; separate client/server types + Zod), test strategy (Vitest), POL-01–POL-06/POL-08 — scaffolding (M2) is unblocked but must not start until the milestone begins.
+- Open in `docs/decisions.md`: rate-limit thresholds, product name/brand assets, concrete PDF library selection, and booking-reference format (openapi `[OPEN]`). Collection naming resolved 2026-12-07 (Better Auth native `user`/`session`/`account`/`verification`). Accepted 2026-12-04: repository layout (`client/`, `server/`, separate npm packages, no monorepo tooling), `/api/v1` REST contract (`docs/openapi.yaml` canonical; separate client/server types + Zod), test strategy (Vitest), POL-01–POL-06/POL-08 — scaffolding (M2) is unblocked but must not start until the milestone begins.
 - Do not invent commands, file layout, or dependencies; confirm the scaffold before assuming them.
+- Backend commands (from `server/`): `npm ci`, `npm run dev`, `npm run build`, `npm start`, `npm run typecheck`, `npm run lint`, `npm test`. Build before start; public liveness is `GET /api/v1/health` (default port 4000).
 
 ## Documentation First
 - Read `README.md` and `docs/README.md` first, then only the docs relevant to the task.
@@ -22,6 +23,7 @@
 - If docs and code conflict, flag the conflict instead of silently choosing one.
 
 ## Workflow
+- AI implementation is authorized for the requested backend foundation, superseding earlier manual-coding-only requests for this scope; security guardrails and milestone boundaries still apply.
 - Complete one roadmap task at a time.
 - Follow approved requirements and existing conventions.
 - Ask before changing scope, architecture, or dependencies.

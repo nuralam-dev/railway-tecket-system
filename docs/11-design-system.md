@@ -160,7 +160,7 @@ shadcn/ui mapping column restates the need→component mapping from
 | CMP-13 | SegmentAvailabilityPill | available, limited, none | hover tooltip with segments | `tooltip` + `badge` (custom) | FR-08 |
 | CMP-14 | FareSummary | review rail (sticky), compact header | updating, emphasized total | composition (custom) | FR-11 |
 | CMP-15 | HoldCountdown | inline, prominent (review/payment) | live, expiring (warning), expired | composition (custom) | FR-09, DM-13 |
-| CMP-16 | PassengerCard | one per held seat; provisional fields | complete, invalid, server-conflict | CMP-03 group | FR-10, POL-05 open |
+| CMP-16 | PassengerCard | one per held seat; approved fields (name, age, phone) | complete, invalid, server-conflict | CMP-03 group | FR-10, POL-05 approved 2026-12-04 |
 | CMP-17 | MockPaymentPanel | method cards: mock card / mock bKash / mock Nagad | idle, busy, success, failure-with-retry, expired | composition (custom) | FR-12, openapi `method` enum |
 | CMP-18 | TicketCard / TicketView | preview card, full ticket page | confirmed-only actions, PDF busy/error | composition (custom) | FR-14, NFR-06 |
 | CMP-19 | BookingCard / BookingTable | card (mobile), table (from `md`); status filters | pending/confirmed/cancelled, empty | `table`, `badge`, `accordion` | FR-15 |

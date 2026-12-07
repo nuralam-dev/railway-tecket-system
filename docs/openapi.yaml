@@ -16,8 +16,9 @@ info:
     (06 §1 conventions; `departureAt` is stored UTC and rendered in Asia/Dhaka).
 
     Identity: Better Auth with database-backed sessions (POL-07, accepted
-    2026-12-04). The browser holds an httpOnly session cookie; the server
-    reads the session from `auth_sessions` and enforces role and ownership
+    2026-12-04). The browser holds an httpOnly session cookie
+    (`better-auth.session_token`); the server reads the session from the
+    `session` collection and enforces role and ownership
     (FR-03, FR-36, NFR-04, 06 §7).
 
     State-changing endpoints that create a booking or a payment accept an
@@ -28,8 +29,8 @@ info:
 
     Error bodies follow a single RFC 9457-style problem shape (NFR-11, security.md).
 servers:
-  - url: http://localhost:3001/api/v1
-    description: Local development (Express API under the /api/v1 prefix; exact port pending scaffold)
+  - url: http://localhost:4000/api/v1
+    description: Local development (Express API under the /api/v1 prefix; default port 4000)
 tags:
   - name: auth
     description: Registration, login, logout, session (Better Auth, UC-02)
@@ -60,16 +61,38 @@ security:
   - sessionCookie: []
 
 paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Public process liveness check
+      description: Does not verify database readiness or disclose configuration.
+      security: []
+      responses:
+        "200":
+          description: HTTP process is running.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status]
+                properties:
+                  status: { type: string, const: ok }
   # ---------------------------------------------------------------- auth
-  /auth/register:
+  # Better Auth provider routes (synced to implementation 2026-12-07):
+  # library path names, status codes, and response shapes are authoritative.
+  # State-changing auth POSTs require a trusted Origin (403 otherwise).
+  /auth/sign-up/email:
     post:
       tags: [auth]
       operationId: register
       summary: Register a Passenger account (UC-02)
       description: |
-        Creates a `users` document (DM-14: email, passwordHash, role
-        `passenger`, status `active`) and starts a database-backed session.
-        Guest is unauthenticated — no account until registration (BR-25).
+        Creates a `user` document (DM-14: email, name, role `passenger`,
+        status `active`; password hash in `account`) and starts a
+        database-backed session. Guest is unauthenticated — no account
+        until registration (BR-25). Extra fields such as `role` are
+        ignored; registration can never escalate privileges.
       security: []
       requestBody:
         required: true
@@ -77,8 +100,12 @@ paths:
           application/json:
             schema:
               type: object
-              required: [email, password]
+              required: [name, email, password]
               properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
                 email:
                   type: string
                   format: email
@@ -89,21 +116,21 @@ paths:
                   maxLength: 128
                   description: Plain in transit only; stored via memory-hard KDF (DM-14, security.md).
       responses:
-        "201":
+        "200":
           description: Account created; session cookie set.
           headers:
             Set-Cookie:
               schema: { type: string }
-              description: httpOnly session cookie (Better Auth).
+              description: httpOnly session cookie (`better-auth.session_token`).
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/UserSession" }
+              schema: { $ref: "#/components/schemas/AuthResult" }
         "400": { $ref: "#/components/responses/BadRequest" }
-        "409": { $ref: "#/components/responses/Conflict" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/Unprocessable" }
         "429": { $ref: "#/components/responses/RateLimited" }
 
-  /auth/login:
+  /auth/sign-in/email:
     post:
       tags: [auth]
       operationId: login
@@ -118,7 +145,7 @@ paths:
               required: [email, password]
               properties:
                 email: { type: string, format: email }
-                password: { type: string }
+                password: { type: string, minLength: 8, maxLength: 128 }
       responses:
         "200":
           description: Session created.
@@ -127,34 +154,48 @@ paths:
               schema: { type: string }
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/UserSession" }
+              schema: { $ref: "#/components/schemas/AuthResult" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "429": { $ref: "#/components/responses/RateLimited" }
 
-  /auth/logout:
+  /auth/sign-out:
     post:
       tags: [auth]
       operationId: logout
       summary: End the current session (UC-02)
+      description: Destroys the session server-side and clears the cookie; succeeds even when no session exists.
       responses:
-        "204":
-          description: Session destroyed server-side; cookie cleared.
-        "401": { $ref: "#/components/responses/Unauthorized" }
+        "200":
+          description: Session destroyed; cookie cleared.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success]
+                properties:
+                  success: { type: boolean }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
-  /auth/session:
+  /auth/get-session:
     get:
       tags: [auth]
       operationId: getSession
       summary: Current session and role
-      description: Used by the client to render role-gated UI; the server remains authoritative (AD-04).
+      description: |
+        Used by the client to render role-gated UI; the server remains
+        authoritative (AD-04). Returns JSON `null` for a guest (no session)
+        rather than 401.
       responses:
         "200":
-          description: Active session.
+          description: Active session with user, or `null` when unauthenticated.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/UserSession" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/UserSession"
+                  - type: "null"
 
   # ------------------------------------------------------------- catalog
   /operators:
@@ -633,7 +674,6 @@ paths:
               schema: { $ref: "#/components/schemas/Problem" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
-  /bookings:
     get:
       tags: [bookings]
       operationId: listMyBookings
@@ -1217,12 +1257,13 @@ components:
     sessionCookie:
       type: apiKey
       in: cookie
-      name: session
+      name: better-auth.session_token
       description: |
         Better Auth database-backed session cookie (POL-07, accepted
-        2026-12-04). httpOnly; the server resolves the session document and
-        the user's role (passenger | admin). Admin endpoints additionally
-        require role `admin`.
+        2026-12-04). httpOnly; SameSite=Lax; Secure in production; the
+        server resolves the `session` document and the user's role
+        (passenger | admin). Admin endpoints additionally require role
+        `admin`.
 
   parameters:
     Page:
@@ -1339,25 +1380,56 @@ components:
         total: { type: integer }
         hasMore: { type: boolean }
 
+    AuthResult:
+      type: object
+      required: [token, user]
+      description: |
+        Sign-up/sign-in response (Better Auth). `token` mirrors the
+        session token set as the httpOnly cookie; browser clients must
+        rely on the cookie, never on this field (flagged 2026-12-07:
+        library default returns it in the body).
+      properties:
+        token: { type: string }
+        redirect: { type: string, description: Present on sign-in when configured. }
+        user: { $ref: "#/components/schemas/AuthUser" }
+
+    AuthUser:
+      type: object
+      required: [id, email, name, role, status]
+      properties:
+        id: { type: string }
+        email: { type: string, format: email }
+        name: { type: string }
+        role:
+          type: string
+          enum: [passenger, admin]
+        status:
+          type: string
+          enum: [active, disabled]
+        emailVerified: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
     UserSession:
       type: object
       required: [user]
+      description: Response of `GET /auth/get-session` for an authenticated caller.
       properties:
-        user:
+        user: { $ref: "#/components/schemas/AuthUser" }
+        session:
           type: object
+          required: [id, userId, expiresAt]
           properties:
             id: { type: string }
-            email: { type: string, format: email }
-            role:
+            userId: { type: string }
+            expiresAt:
               type: string
-              enum: [passenger, admin]
-            status:
-              type: string
-              enum: [active, disabled]
-        expiresAt:
-          type: string
-          format: date-time
-          description: Session expiry from `auth_sessions` (database-backed, POL-07).
+              format: date-time
+              description: Session expiry from the `session` collection (database-backed, POL-07; TTL index verified 2026-12-07).
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+            ipAddress: { type: string }
+            userAgent: { type: string }
 
     Operator:
       type: object

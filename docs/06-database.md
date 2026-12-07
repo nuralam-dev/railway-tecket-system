@@ -40,8 +40,10 @@ remaining open items are listed in §13.
 
 | Collection         | Purpose                                                 | Module (AD-02)        | Trace                                                       |
 | ------------------ | ------------------------------------------------------- | --------------------- | ----------------------------------------------------------- |
-| `users`            | Accounts and roles                                      | Identity              | FR-02, FR-03                                                |
-| `sessions`         | Server-side session records                             | Identity              | approved POL-07 (Better Auth)                                      |
+| `user`            | Accounts and roles                                      | Identity              | FR-02, FR-03                                                |
+| `session`         | Server-side session records                             | Identity              | approved POL-07 (Better Auth)                                      |
+| `account`         | Login credentials per provider (Better Auth native: `credential` + password hash) | Identity              | DM-14; AD-07                                                |
+| `verification`    | Better Auth verification tokens (reserved; unused until reset flows land) | Identity              | AD-07                                                        |
 | `operators`        | Simulated operators                                     | Catalog               | FR-05, FR-23                                                |
 | `stations`         | Station registry                                        | Catalog               | FR-05, FR-24                                                |
 | `routes`           | Origin/destination plus ordered stops                   | Catalog               | FR-24, BR-02                                                |
@@ -61,9 +63,9 @@ remaining open items are listed in §13.
 
 ```mermaid
 erDiagram
-    users ||--o{ bookings : owns
-    users ||--o{ sessions : "has (database-backed)"
-    users ||--o{ audit_events : "acts as actor"
+    user ||--o{ bookings : owns
+    user ||--o{ session : "has (database-backed)"
+    user ||--o{ audit_events : "acts as actor"
     bookings |o--|| holds : "each booking has exactly one hold"
     bookings ||--o{ payment_attempts : "has attempts"
     bookings }o--|| schedules : "books on"
@@ -199,9 +201,9 @@ Shape notes:
 
 | DM    | Decision                                                                                                                                                                                                                 | Status                                                          | Trace                                                                                         |
 | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| DM-14 | `users`: ({`email` String unique, `passwordHash` String, `role` `passenger`\|`admin`, `status` `active`\|`disabled`, `createdAt`}); password stored with a memory-hard KDF; no `guest` role — Guest is unauthenticated: no `users` document and no session until registration (BR-25); no provider-specific fields, so the shape fits either POL-07 mechanism unchanged                                      | approved (roles decision; POL-07 resolved 2026-12-04: Better Auth) | FR-02, FR-03; AD-07                                                                           |
-| DM-15 | `sessions` holds database-backed session records per POL-07 (Better Auth): ({`userId`, `createdAt`, `expiresAt`} + TTL `expiresAt`); guests never receive a session (BR-25)                                                                    | approved (POL-07: Better Auth, database-backed sessions)                          | FR-22; AD-07; decisions: Better Auth with database-backed sessions                                               |
-| DM-16 | Ownership: `bookings.ownerId` references exactly one account; co-passengers are embedded data with no user records and no references from `users`; Admin read-all is application-enforced, not encoded in the data model | approved derivation                                             | FR-36, FR-37; BR-24, BR-25; Decisions: Single booking owner, Admin permission boundary; AD-08 |
+| DM-14 | Better Auth native split: `user` ({`email` String unique, `name`, `emailVerified` Boolean, `role` `passenger`\|`admin`, `status` `active`\|`disabled`, `createdAt`, `updatedAt`}) holds identity and role; the password hash lives in `account` ({`providerId: "credential"`, `password` String, `userId`, `accountId`}) via the library's memory-hard KDF — no `passwordHash` on `user`. `role`/`status` are server-set defaults only (registration always creates `passenger`/`active`; the auth API cannot update them). No `guest` role — Guest is unauthenticated: no `user` document and no session until registration (BR-25). Synced to the running schema 2026-12-07 | approved (roles decision; POL-07 resolved 2026-12-04: Better Auth; native schema approved 2026-12-07) | FR-02, FR-03; AD-07                                                                           |
+| DM-15 | `session` holds database-backed session records per POL-07 (Better Auth native): ({`userId`, `token` unique, `expiresAt`, `createdAt`, `updatedAt`, `ipAddress`, `userAgent`} + TTL `expireAfterSeconds: 0` on `expiresAt`, verified 2026-12-07); guests never receive a session (BR-25)                                                                    | approved (POL-07: Better Auth, database-backed sessions)                          | FR-22; AD-07; decisions: Better Auth with database-backed sessions                                               |
+| DM-16 | Ownership: `bookings.ownerId` references exactly one account; co-passengers are embedded data with no user records and no references from `user`; Admin read-all is application-enforced, not encoded in the data model | approved derivation                                             | FR-36, FR-37; BR-24, BR-25; Decisions: Single booking owner, Admin permission boundary; AD-08 |
 
 Retention:
 
@@ -209,12 +211,12 @@ Retention:
 | ------------------------------ | ---------------------------------------- | -------------------------- | ------------------------------- |
 | `bookings`, `payment_attempts` | 1 year after journey end                 | `purgeAt` Date + TTL index | approved 2026-12-04 (POL-05, BR-26)          |
 | `audit_events`                 | 1 year (default)                         | `purgeAt` Date + TTL index | approved 2026-12-04 (POL-08, BR-28)          |
-| `sessions`                     | Session lifetime                         | TTL `expiresAt`            | approved (POL-07: Better Auth)                  |
+| `session`                     | Session lifetime                         | TTL `expiresAt`            | approved (POL-07: Better Auth)                  |
 | `idempotency_keys`             | Retry window; must exceed hold duration  | TTL `expiresAt`            | proposed; window ≥ hold duration (POL-03 approved 2026-12-04) |
-| `users`                        | Not specified by any requirement or rule | —                          | unresolved — see §13            |
+| `user`                        | Not specified by any requirement or rule | —                          | unresolved — see §13            |
 | `holds`                         | Not specified; released holds kept until a retention rule exists  | — (lazy release; never TTL, DM-06) | deferred — purge deferred (decisions.md)            |
 
-Guests hold no records: browsing creates no `users` document until
+Guests hold no records: browsing creates no `user` document until
 registration (BR-25). Logs and audit records carry record IDs only, never
 passwords, tokens, or passenger fields (BR-26; security.md Logging).
 
@@ -226,8 +228,8 @@ documents (`purgeAt` or `expiresAt`); hold expiry is never a TTL index
 
 | Collection              | Index / constraint                                                      | Type                                                             | Trace / status                        |
 | ----------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------- |
-| `users`                 | `email`                                                                 | unique                                                           | approved (POL-07: Better Auth)             |
-| `sessions`              | `expiresAt`                                                             | TTL                                                              | approved (POL-07: Better Auth)                        |
+| `user`                 | `email`                                                                 | unique                                                           | approved (POL-07: Better Auth)             |
+| `session`              | `expiresAt`                                                             | TTL                                                              | approved (POL-07: Better Auth)                        |
 | `operators`, `stations` | `code`                                                                  | unique                                                           | FR-05                                 |
 | `routes`                | (`operatorId`, `code`)                                                  | unique                                                           | FR-23, FR-24                          |
 | `routes`                | (`_id`, `stops.seq`)                                                | unique multikey — distinct `seq` within a route (`_id` is the route identity; schema has no `routeId` field)                         | FR-24, BR-02                          |
@@ -300,12 +302,12 @@ booking, same expiry, no extension.
 | INV-04 | At most one confirmation per booking and at most one accepted charge, only from a verified `success` on an open attempt                                     | Conditional T3 + unique (`bookingId`, `attemptSeq`) + partial unique (`bookingId`) where `result=success`           | BR-17, FR-13; NFR-02; BC-07        |
 | INV-05 | Status transitions only `pending→confirmed`, `pending→cancelled`, `confirmed→cancelled`, set solely by the server     | Conditional updates (application-enforced)                    | BR-16, FR-28                       |
 | INV-06 | `fareSnapshot` is never modified after booking creation                                                               | No update path (application-enforced)                         | BR-07 pending; BC-16, BC-17        |
-| INV-07 | Every booking has exactly one `ownerId`; co-passengers never appear in `users`                                        | Schema (single field) + application                           | BR-24, FR-36; S5                   |
+| INV-07 | Every booking has exactly one `ownerId`; co-passengers never appear in `user`                                        | Schema (single field) + application                           | BR-24, FR-36; S5                   |
 | INV-08 | Each attempt closes to exactly one `result` (`null` only while open); outcomes after closure are recorded in `lateResult` with no effect; `refund` exists only on a `success` attempt                                      | Unique (`bookingId`, `attemptSeq`) + single-writer conditional close (T3/T4/T6) | BR-29, BR-32; BR-22 approved (POL-01, 2026-12-04) |
 | INV-09 | Seat releases happen at most once                                                                                     | Conditional `holds.status` transition                         | BR-14, BR-18; NFR-03               |
 | INV-10 | `audit_events` are append-only; only retention purge deletes                                                          | No update path (application-enforced)                         | BR-27, FR-21                       |
 | INV-11 | An Admin account never appears as `bookings.ownerId`                                                                  | Application-enforced at creation                              | FR-37; AD-08                       |
-| INV-12 | Retention deletes only after its retention value: `purgeAt` TTL (bookings, payment_attempts, audit_events) or `expiresAt` TTL (sessions, idempotency_keys); hold expiry never uses a TTL index                                                                          | TTL indexes (values approved 2026-12-04 — POL-05/POL-08; sessions per POL-07); never on `holds.expiresAt` (DM-06)                    | BR-26, BR-28                       |
+| INV-12 | Retention deletes only after its retention value: `purgeAt` TTL (bookings, payment_attempts, audit_events) or `expiresAt` TTL (session, idempotency_keys); hold expiry never uses a TTL index                                                                          | TTL indexes (values approved 2026-12-04 — POL-05/POL-08; sessions per POL-07); never on `holds.expiresAt` (DM-06)                    | BR-26, BR-28                       |
 
 ## 11. Embedding vs Reference Trade-offs
 
@@ -320,7 +322,7 @@ booking, same expiry, no extension.
 | Refund                   | Embedded in the success attempt | Separate `refunds` collection                  | BR-22 records the refund against the mock payment record; one cancellation, no un-cancel                                           | proposed (POL-01 approved 2026-12-04) |
 | Audit                    | Separate append-only collection | Embed in target documents                      | Independent retention (POL-08) and append-only invariant                                                                           | approved derivation       |
 | Seats                    | Separate collection             | Embed in coach layout                          | Stable `seatId` references from inventory and holds                                                                                | proposed                  |
-| Sessions                 | Separate collection             | Embed in `users`                               | Expiry lifecycle and TTL independent of the account                                                                                | approved (POL-07: Better Auth) |
+| Sessions                 | Separate collection             | Embed in `user`                               | Expiry lifecycle and TTL independent of the account                                                                                | approved (POL-07: Better Auth) |
 
 ## 12. Example Documents
 
@@ -455,7 +457,7 @@ Audit event (record IDs only, no passenger data):
 
 | Choice                                         | Recommended default                                                        | Blocks                     | Status                         |
 | ---------------------------------------------- | -------------------------------------------------------------------------- | -------------------------- | ------------------------------ |
-| Auth collections and user fields (POL-07)      | `users` with unique `email` + `passwordHash` + `role`; `sessions` with TTL | —             | approved 2026-12-04 (Better Auth, database-backed sessions)                 |
+| Auth collections and user fields (POL-07)      | `user` (email, name, role, status) + `account` (credential password hash) + `session` with TTL `expiresAt` | —             | approved 2026-12-04 (Better Auth, database-backed sessions); native schema synced 2026-12-07                 |
 | Refund fields and tiers (POL-01)               | `refund` subdoc on the success attempt; percent from notice tiers          | Cancellation build         | POL-01 approved 2026-12-04                 |
 | Fare collection scope (POL-02)                 | Unique (`trainId`, `routeId`, `seatClass`), flat `Int32` amount            | Fare seeding               | POL-02 approved 2026-12-04                 |
 | Hold duration (POL-03)                         | `expiresAt` = `createdAt` + 10 minutes                                     | Inventory build            | POL-03 approved 2026-12-04                 |
